@@ -1,0 +1,15 @@
+import { Group, Stack, Text, Title } from '@mantine/core';
+
+import { UserMenu } from '../../../entities/user/ui/UserMenu';
+
+export const Header = () => (
+  <Group justify="space-between" align="center" h="100%">
+    <Stack gap={0}>
+      <Title order={3}>SmartFront</Title>
+      <Text size="sm" c="dimmed">
+        React + Mantine + RTK + Router каркас
+      </Text>
+    </Stack>
+    <UserMenu />
+  </Group>
+);
