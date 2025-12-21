@@ -1,14 +1,8 @@
-import { TARGET_IDS, type RawEvent, type TargetId } from './types';
+import type { RawEvent } from './types';
 
-const MOVE_THROTTLE_MS = 70;
-
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), max);
-
-const getTargetId = (event: Event): TargetId | undefined => {
-  const target = (event.target as HTMLElement | null)?.closest('[data-target-id]');
-  const attr = target?.getAttribute('data-target-id');
-  return TARGET_IDS.includes(attr as TargetId) ? (attr as TargetId) : undefined;
+type BehaviorTrackerOptions = {
+  throttleMs: number;
+  getHoveredTargetId: (clientX: number, clientY: number) => string | undefined;
 };
 
 export class BehaviorTracker {
@@ -22,7 +16,13 @@ export class BehaviorTracker {
 
   private lastMoveTimestamp = 0;
 
-  startTracking() {
+  private readonly options: BehaviorTrackerOptions;
+
+  constructor(options: BehaviorTrackerOptions) {
+    this.options = options;
+  }
+
+  start() {
     if (this.isTracking) return;
 
     this.isTracking = true;
@@ -33,15 +33,11 @@ export class BehaviorTracker {
     window.addEventListener('click', this.clickHandler);
   }
 
-  stopTracking() {
+  stop() {
     if (!this.isTracking) return;
 
-    if (this.moveHandler) {
-      window.removeEventListener('mousemove', this.moveHandler);
-    }
-    if (this.clickHandler) {
-      window.removeEventListener('click', this.clickHandler);
-    }
+    if (this.moveHandler) window.removeEventListener('mousemove', this.moveHandler);
+    if (this.clickHandler) window.removeEventListener('click', this.clickHandler);
 
     this.isTracking = false;
   }
@@ -59,9 +55,7 @@ export class BehaviorTracker {
 
   private handleMouseMove(event: MouseEvent) {
     const now = performance.now();
-    if (now - this.lastMoveTimestamp < MOVE_THROTTLE_MS) {
-      return;
-    }
+    if (now - this.lastMoveTimestamp < this.options.throttleMs) return;
     this.lastMoveTimestamp = now;
     this.pushEvent(event, 'move', now);
   }
@@ -73,16 +67,16 @@ export class BehaviorTracker {
   private pushEvent(event: MouseEvent, type: RawEvent['type'], timestamp: number) {
     const width = window.innerWidth || 1;
     const height = window.innerHeight || 1;
-    const x = clamp(event.clientX / width, 0, 1);
-    const y = clamp(event.clientY / height, 0, 1);
-    const targetId = getTargetId(event);
+    const x = Math.min(Math.max(event.clientX / width, 0), 1);
+    const y = Math.min(Math.max(event.clientY / height, 0), 1);
+    const hoveredTargetId = this.options.getHoveredTargetId(event.clientX, event.clientY);
 
     this.events.push({
       t: timestamp,
       type,
       x,
       y,
-      targetId,
+      hoveredTargetId,
     });
   }
 }

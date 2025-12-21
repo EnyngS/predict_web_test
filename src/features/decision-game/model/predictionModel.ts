@@ -1,6 +1,6 @@
-﻿import * as tf from '@tensorflow/tfjs';
+import * as tf from '@tensorflow/tfjs';
 
-import { TARGET_IDS, type TargetId, type TrainingSample } from './types';
+import type { CandidateTrainingSample } from './types';
 
 export interface PredictionModelState {
   status: 'not-trained' | 'training' | 'ready' | 'error';
@@ -14,18 +14,26 @@ export class PredictionModel {
 
   private featureSize?: number;
 
+  private outputSize?: number;
+
   private readonly storageKey = 'decision-game-model';
 
-  async train(samples: TrainingSample[]): Promise<void> {
+  async train(samples: CandidateTrainingSample[], outputSize: number): Promise<void> {
     if (!samples.length) {
       this.state = { status: 'error', error: 'Not enough samples to train' };
       return;
     }
 
     const featureSize = samples[0].features.length;
-    const consistent = samples.every((sample) => sample.features.length === featureSize);
+    const consistent = samples.every(
+      (sample) =>
+        sample.features.length === featureSize &&
+        sample.candidateTargetIds.length === outputSize &&
+        sample.labelIndex >= 0 &&
+        sample.labelIndex < outputSize,
+    );
     if (!consistent) {
-      this.state = { status: 'error', error: 'Inconsistent feature sizes' };
+      this.state = { status: 'error', error: 'Inconsistent sample dimensions' };
       return;
     }
 
@@ -34,20 +42,19 @@ export class PredictionModel {
     try {
       const xsData = samples.map((sample) => sample.features);
       const ysData = samples.map((sample) => {
-        const vec = Array(TARGET_IDS.length).fill(0);
-        const idx = TARGET_IDS.indexOf(sample.label);
-        if (idx >= 0) vec[idx] = 1;
+        const vec = Array(outputSize).fill(0);
+        vec[sample.labelIndex] = 1;
         return vec;
       });
 
       const xs = tf.tensor2d(xsData, [samples.length, featureSize]);
-      const ys = tf.tensor2d(ysData, [samples.length, TARGET_IDS.length]);
+      const ys = tf.tensor2d(ysData, [samples.length, outputSize]);
 
       const model = tf.sequential();
       model.add(
-        tf.layers.dense({ units: 24, activation: 'relu', inputShape: [featureSize] }),
+        tf.layers.dense({ units: 32, activation: 'relu', inputShape: [featureSize] }),
       );
-      model.add(tf.layers.dense({ units: TARGET_IDS.length, activation: 'softmax' }));
+      model.add(tf.layers.dense({ units: outputSize, activation: 'softmax' }));
 
       model.compile({
         optimizer: tf.train.adam(0.01),
@@ -55,7 +62,7 @@ export class PredictionModel {
         metrics: ['accuracy'],
       });
 
-      await model.fit(xs, ys, { epochs: 25, batchSize: 16, shuffle: true });
+      await model.fit(xs, ys, { epochs: 20, batchSize: 16, shuffle: true });
 
       xs.dispose();
       ys.dispose();
@@ -63,6 +70,7 @@ export class PredictionModel {
       this.model?.dispose();
       this.model = model;
       this.featureSize = featureSize;
+      this.outputSize = outputSize;
       this.state = { status: 'ready' };
     } catch (error) {
       this.state = {
@@ -73,13 +81,12 @@ export class PredictionModel {
     }
   }
 
-  predict(
-    features: number[],
-  ): { probabilities: Record<TargetId, number>; predicted: TargetId | null } | null {
+  predict(features: number[]): number[] | null {
     if (
       this.state.status !== 'ready' ||
       !this.model ||
       this.featureSize === undefined ||
+      this.outputSize === undefined ||
       features.length !== this.featureSize
     ) {
       return null;
@@ -89,14 +96,7 @@ export class PredictionModel {
       const input = tf.tensor2d([features], [1, this.featureSize!]);
       const output = this.model!.predict(input) as tf.Tensor;
       const data = Array.from(output.dataSync());
-      const probabilities = TARGET_IDS.reduce((acc, id, idx) => {
-        acc[id] = data[idx] ?? 0;
-        return acc;
-      }, {} as Record<TargetId, number>);
-      const maxValue = Math.max(...data);
-      const topIdx = data.findIndex((value) => value === maxValue);
-      const predicted = TARGET_IDS[topIdx] ?? null;
-      return { probabilities, predicted };
+      return data.slice(0, this.outputSize);
     });
 
     return result;
@@ -115,10 +115,11 @@ export class PredictionModel {
       this.model?.dispose();
       this.model = model;
       const inputShape = model.inputs[0].shape;
+      const outputShape = model.outputs[0].shape;
       const featureSize = inputShape?.[1];
-      if (typeof featureSize === 'number') {
-        this.featureSize = featureSize;
-      }
+      const outputSize = outputShape?.[1];
+      if (typeof featureSize === 'number') this.featureSize = featureSize;
+      if (typeof outputSize === 'number') this.outputSize = outputSize;
       this.state = { status: 'ready' };
     } catch (error) {
       console.warn('Prediction model is not loaded from storage', error);

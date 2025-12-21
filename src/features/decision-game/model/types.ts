@@ -1,51 +1,55 @@
-export const TARGET_IDS = [
-  'A',
-  'B',
-  'C',
-  'D',
-  'E',
-  'F',
-  'G',
-  'H',
-  'I',
-  'J',
-] as const;
+export type Phase = 'idle' | 'phase1' | 'training' | 'phase2' | 'finished';
 
-export type TargetId = (typeof TARGET_IDS)[number];
+export interface Target {
+  id: string;
+  title: string;
+}
+
+export interface TargetLayout {
+  id: string;
+  rect: DOMRect;
+  centerX: number; // normalized 0..1
+  centerY: number; // normalized 0..1
+}
 
 export type RawEventType = 'move' | 'click';
 
 export interface RawEvent {
   t: number;
   type: RawEventType;
-  x: number;
-  y: number;
-  targetId?: TargetId;
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  hoveredTargetId?: string;
+}
+
+export interface FeaturePack {
+  features: number[];
+  candidateTargetIds: string[];
 }
 
 export interface TrainingSample {
   features: number[];
-  label: TargetId;
+  candidateTargetIds: string[];
+  labelTargetId: string;
+}
+
+export interface CandidateTrainingSample {
+  features: number[];
+  candidateTargetIds: string[];
+  labelIndex: number;
+  labelTargetId: string;
 }
 
 export interface Phase2Result {
-  actual: TargetId;
-  predicted: TargetId | null;
-  probability: number | null;
-  probabilities: Record<TargetId, number> | null;
-  correct: boolean;
-  features: number[] | null;
-  timestamp: number;
+  t: number;
+  actualTargetId: string;
+  predictedTargetId: string;
+  confidence: number;
+  isCorrect: boolean;
 }
 
-export type Phase = 'idle' | 'phase1' | 'training' | 'phase2' | 'finished';
-
-export interface PredictionResult {
-  predicted: TargetId | null;
-  probabilities: Record<TargetId, number>;
-  features: number[];
-}
-
-export interface CardCenters {
-  [key in TargetId]: { x: number; y: number };
+export interface PredictionState {
+  predictedTargetId: string | null;
+  confidence: number | null;
+  candidateTargetIds: string[];
 }

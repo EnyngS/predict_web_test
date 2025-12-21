@@ -8,6 +8,7 @@ export interface ExperimentSession {
   finishedAt?: number;
   phase1Samples: TrainingSample[];
   phase2Results: Phase2Result[];
+  targets?: { id: string; title: string }[];
 }
 
 export class ExperimentDb extends Dexie {

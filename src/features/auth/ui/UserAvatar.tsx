@@ -2,14 +2,13 @@ import { Avatar } from '@mantine/core';
 import type { AvatarProps } from '@mantine/core';
 
 import { useAppSelector } from '../../../shared/lib/hooks/useAppSelector';
-import { selectUser } from '../model/selectors';
 
 type UserAvatarProps = AvatarProps & {
   fallbackLabel?: string;
 };
 
 export const UserAvatar = ({ fallbackLabel = 'Guest', ...props }: UserAvatarProps) => {
-  const user = useAppSelector(selectUser);
+  const user = useAppSelector(s => s.user);
   const label = user.name ?? fallbackLabel;
   const initials = label
     .split(' ')

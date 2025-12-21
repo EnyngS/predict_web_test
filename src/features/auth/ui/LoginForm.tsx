@@ -2,30 +2,28 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, Group, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
 
-import { useAppDispatch } from '../../../shared/lib/hooks/useAppDispatch';
 import { useAppSelector } from '../../../shared/lib/hooks/useAppSelector';
-import { setUser } from '../../../entities/user/model/userSlice';
-import { login, logout, selectIsAuthenticated } from '../model/authSlice';
+import { selectIsAuthenticated } from '../model/authSlice';
+import { useActions } from '../../../shared/lib/hooks/useReduxStore';
 
 export const LoginForm = () => {
-  const dispatch = useAppDispatch();
+  const { setUser, login, logout } = useActions();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const [name, setName] = useState('Jane Doe');
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    dispatch(
-      setUser({
-        id: 'demo-user',
-        name,
-      }),
-    );
-    dispatch(login());
+    setUser({
+      id: 'demo-user',
+      name,
+    }),
+
+      login();
   };
 
   const handleLogout = () => {
-    dispatch(logout());
+    logout();
   };
 
   return (

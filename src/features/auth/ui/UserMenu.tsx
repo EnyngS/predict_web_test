@@ -1,22 +1,22 @@
 import { Menu, Text } from '@mantine/core';
 import { IconLogout, IconUser } from '@tabler/icons-react';
 
-import { useAppDispatch } from '../../../shared/lib/hooks/useAppDispatch';
+
 import { useAppSelector } from '../../../shared/lib/hooks/useAppSelector';
-import { logout, selectIsAuthenticated } from '../../../features/auth/model/authSlice';
-import { clearUser } from '../model/userSlice';
-import { selectUser } from '../model/selectors';
+
 import { UserAvatar } from './UserAvatar';
+import { useActions } from '../../../shared/lib/hooks/useReduxStore';
 
 export const UserMenu = () => {
-  const dispatch = useAppDispatch();
-  const user = useAppSelector(selectUser);
-  const isAuthenticated = useAppSelector(selectIsAuthenticated);
+  const { logout, clearUser } = useActions()
+
+  const user = useAppSelector(s => s.user);
+  const isAuthenticated = useAppSelector(s => s.auth.isAuthenticated);
 
   const handleLogout = () => {
     if (isAuthenticated) {
-      dispatch(logout());
-      dispatch(clearUser());
+      logout();
+      clearUser();
     }
   };
 
