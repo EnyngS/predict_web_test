@@ -32,10 +32,16 @@ export const usePredictionModel = () => {
     setState({ ...model.state });
   }, [model]);
 
+  const reset = useCallback(async () => {
+    await model.reset();
+    setState({ ...model.state });
+  }, [model]);
+
   return {
     state,
     train,
     predict,
     load,
+    reset,
   };
 };

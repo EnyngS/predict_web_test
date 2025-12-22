@@ -4,8 +4,8 @@ import { PageLayout } from '../../../shared/ui/PageLayout';
 
 const DecisionGamePage = () => (
   <PageLayout
-    title="Эксперимент: игра принятия решений"
-    description="Соберите данные движения курсора, обучите простую модель в браузере и проверьте её на новых раундах."
+    title="Игра"
+  // description="Соберите данные движения курсора, обучите простую модель в браузере и проверьте её на новых раундах."
   >
     <DecisionGamePanel />
   </PageLayout>

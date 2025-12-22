@@ -32,6 +32,15 @@ const buildCandidateList = (
   return scored.slice(0, candidateCount).map((item) => item.id);
 };
 
+const findHoveredTarget = (layouts: TargetLayout[], clientX: number, clientY: number) =>
+  layouts.find(
+    (layout) =>
+      clientX >= layout.rect.left &&
+      clientX <= layout.rect.right &&
+      clientY >= layout.rect.top &&
+      clientY <= layout.rect.bottom,
+  )?.id;
+
 export const extractFeatures = (
   events: RawEvent[],
   layouts: TargetLayout[],
@@ -42,6 +51,9 @@ export const extractFeatures = (
   const sorted = [...events].sort((a, b) => a.t - b.t);
   const moves = sorted.filter((event) => event.type === 'move');
   const last = sorted[sorted.length - 1];
+  const hoveredIds = sorted.map((event) =>
+    findHoveredTarget(layouts, event.clientX, event.clientY),
+  );
 
   let pathLength = 0;
   let speedSum = 0;
@@ -69,11 +81,9 @@ export const extractFeatures = (
     const prev = sorted[i - 1];
     const curr = sorted[i];
     const dt = curr.t - prev.t;
-    if (prev.hoveredTargetId) {
-      hoverDurations.set(
-        prev.hoveredTargetId,
-        (hoverDurations.get(prev.hoveredTargetId) ?? 0) + dt,
-      );
+    const hovered = hoveredIds[i - 1];
+    if (hovered) {
+      hoverDurations.set(hovered, (hoverDurations.get(hovered) ?? 0) + dt);
       hoverCount += 1;
     }
   }

@@ -39,6 +39,9 @@ export class PredictionModel {
 
     this.state = { status: 'training' };
 
+    // let xs: tf.Tensor2D | null = null;
+    // let ys: tf.Tensor2D | null = null;
+
     try {
       const xsData = samples.map((sample) => sample.features);
       const ysData = samples.map((sample) => {
@@ -79,6 +82,10 @@ export class PredictionModel {
       };
       throw error;
     }
+    // finally {
+    //   xs?.dispose();
+    //   ys?.dispose();
+    // }
   }
 
   predict(features: number[]): number[] | null {
@@ -124,6 +131,19 @@ export class PredictionModel {
     } catch (error) {
       console.warn('Prediction model is not loaded from storage', error);
       this.state = { status: 'not-trained' };
+    }
+  }
+
+  async reset(): Promise<void> {
+    this.model?.dispose();
+    this.model = undefined;
+    this.featureSize = undefined;
+    this.outputSize = undefined;
+    this.state = { status: 'not-trained' };
+    try {
+      await tf.io.removeModel(`indexeddb://${this.storageKey}`);
+    } catch (error) {
+      console.warn('Failed to remove stored model', error);
     }
   }
 }

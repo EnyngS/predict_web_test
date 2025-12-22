@@ -10,6 +10,15 @@ type Props = {
   accuracy: number;
 };
 
+const formatLastOutcome = (outcome?: Phase2Result) => {
+  if (!outcome) return '—';
+  const parts: string[] = [outcome.type];
+  if (outcome.actualTargetId) parts.push(`actual: ${outcome.actualTargetId}`);
+  if (outcome.predictedTargetId) parts.push(`predicted: ${outcome.predictedTargetId}`);
+  if (typeof outcome.leadTimeMs === 'number') parts.push(`lead: ${outcome.leadTimeMs.toFixed(0)}ms`);
+  return parts.join(' | ');
+};
+
 export const DebugPanel = ({ modelState, lastPrediction, lastResult, accuracy }: Props) => (
   <Card withBorder shadow="xs" padding="sm" radius="md">
     <Stack gap="xs">
@@ -36,13 +45,8 @@ export const DebugPanel = ({ modelState, lastPrediction, lastResult, accuracy }:
             ? `target: ${lastPrediction.predictedTargetId} (${(lastPrediction.confidence ?? 0).toFixed(2)})`
             : '—'}
         </Text>
-        <Text size="sm">
-          Факт:{' '}
-          {lastResult
-            ? `${lastResult.actualTargetId} (${lastResult.isCorrect ? 'угадал' : 'не угадал'})`
-            : '—'}
-        </Text>
-        <Text size="sm">Точность фазы 2: {(accuracy * 100).toFixed(1)}%</Text>
+        <Text size="sm">Последний тест: {formatLastOutcome(lastResult)}</Text>
+        <Text size="sm">Точность теста: {(accuracy * 100).toFixed(1)}%</Text>
       </Stack>
     </Stack>
   </Card>

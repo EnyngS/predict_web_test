@@ -1,11 +1,12 @@
 import { experimentDb, type ExperimentSession } from '../../../shared/lib/db/experimentDb';
-import type { Phase2Result, TrainingSample, Target } from './types';
+import type { Phase2Result, Phase2Run, TrainingSample, Target } from './types';
 
 export const saveSession = async (params: {
   startedAt: number;
   finishedAt: number;
   samples: TrainingSample[];
   results: Phase2Result[];
+  runs?: Phase2Run[];
   targets: Target[];
 }): Promise<number | undefined> => {
   try {
@@ -14,6 +15,7 @@ export const saveSession = async (params: {
       finishedAt: params.finishedAt,
       phase1Samples: params.samples,
       phase2Results: params.results,
+      phase2Runs: params.runs,
       targets: params.targets,
     } as ExperimentSession);
     return id;

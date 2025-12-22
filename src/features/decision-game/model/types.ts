@@ -19,7 +19,8 @@ export interface RawEvent {
   type: RawEventType;
   x: number; // normalized 0..1
   y: number; // normalized 0..1
-  hoveredTargetId?: string;
+  clientX: number;
+  clientY: number;
 }
 
 export interface FeaturePack {
@@ -40,16 +41,59 @@ export interface CandidateTrainingSample {
   labelTargetId: string;
 }
 
-export interface Phase2Result {
-  t: number;
-  actualTargetId: string;
-  predictedTargetId: string;
-  confidence: number;
-  isCorrect: boolean;
-}
-
 export interface PredictionState {
   predictedTargetId: string | null;
   confidence: number | null;
   candidateTargetIds: string[];
+}
+
+export type Phase2OutcomeType = 'TP' | 'FP' | 'FN';
+
+export interface Phase2Result {
+  type: Phase2OutcomeType;
+  tAlarm?: number;
+  tClick?: number;
+  actualTargetId?: string;
+  predictedTargetId?: string;
+  confidence?: number;
+  leadTimeMs?: number;
+}
+
+export interface AlarmEvent {
+  id: string;
+  tAlarm: number;
+  predictedTargetId: string;
+  candidateTargetIds: string[];
+  confidence: number;
+}
+
+export interface AlarmMetrics {
+  tp: number;
+  fp: number;
+  fn: number;
+  precision: number;
+  recall: number;
+  avgLeadTimeMs: number | null;
+}
+
+export type InteractionMode = 'random' | 'task';
+
+export interface TrialOption {
+  targetId: string;
+  label: string;
+  isCorrect?: boolean;
+}
+
+export interface TrialTask {
+  prompt: string;
+  options: TrialOption[];
+  correctTargetId: string;
+}
+
+export interface Phase2Run {
+  runId: string;
+  startedAt: number;
+  finishedAt?: number;
+  outcomes: Phase2Result[];
+  metrics: AlarmMetrics;
 }

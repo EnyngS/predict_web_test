@@ -1,8 +1,8 @@
+import { EVENTS_MAX_BUFFER_MS, EVENTS_MAX_BUFFER_SIZE } from './constants';
 import type { RawEvent } from './types';
 
 type BehaviorTrackerOptions = {
   throttleMs: number;
-  getHoveredTargetId: (clientX: number, clientY: number) => string | undefined;
 };
 
 export class BehaviorTracker {
@@ -29,8 +29,8 @@ export class BehaviorTracker {
     this.moveHandler = (event: MouseEvent) => this.handleMouseMove(event);
     this.clickHandler = (event: MouseEvent) => this.handleClick(event);
 
-    window.addEventListener('mousemove', this.moveHandler);
-    window.addEventListener('click', this.clickHandler);
+    window.addEventListener('mousemove', this.moveHandler, { passive: true });
+    window.addEventListener('click', this.clickHandler, { passive: true });
   }
 
   stop() {
@@ -45,12 +45,29 @@ export class BehaviorTracker {
   getRecentEvents(windowMs: number): RawEvent[] {
     const now = performance.now();
     const cutoff = now - windowMs;
-    this.events = this.events.filter((event) => event.t >= cutoff);
+    // Walk from the end backwards to find the first event within the window to avoid full scan.
+    let start = this.events.length;
+    while (start > 0 && this.events[start - 1].t >= cutoff) {
+      start -= 1;
+    }
+    if (start > 0) {
+      this.events.splice(0, start);
+    }
     return [...this.events];
   }
 
   clear() {
     this.events = [];
+  }
+
+  getStats(windowMs: number) {
+    const recent = this.getRecentEvents(windowMs);
+    const moves = recent.filter((event) => event.type === 'move').length;
+    const movePerSec = windowMs > 0 ? (moves * 1000) / windowMs : 0;
+    return {
+      total: this.events.length,
+      movePerSec,
+    };
   }
 
   private handleMouseMove(event: MouseEvent) {
@@ -69,14 +86,22 @@ export class BehaviorTracker {
     const height = window.innerHeight || 1;
     const x = Math.min(Math.max(event.clientX / width, 0), 1);
     const y = Math.min(Math.max(event.clientY / height, 0), 1);
-    const hoveredTargetId = this.options.getHoveredTargetId(event.clientX, event.clientY);
 
     this.events.push({
       t: timestamp,
       type,
       x,
       y,
-      hoveredTargetId,
+      clientX: event.clientX,
+      clientY: event.clientY,
     });
+
+    const cutoff = timestamp - EVENTS_MAX_BUFFER_MS;
+    while (this.events.length && this.events[0].t < cutoff) {
+      this.events.shift();
+    }
+    if (this.events.length > EVENTS_MAX_BUFFER_SIZE) {
+      this.events.splice(0, this.events.length - EVENTS_MAX_BUFFER_SIZE);
+    }
   }
 }

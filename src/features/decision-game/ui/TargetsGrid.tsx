@@ -7,9 +7,16 @@ type Props = {
   disabled: boolean;
   onChoose: (targetId: string) => void;
   registerTargetRef: (targetId: string) => (node: HTMLElement | null) => void;
+  optionLabels?: Record<string, string>;
 };
 
-export const TargetsGrid = ({ targets, disabled, onChoose, registerTargetRef }: Props) => (
+export const TargetsGrid = ({
+  targets,
+  disabled,
+  onChoose,
+  registerTargetRef,
+  optionLabels,
+}: Props) => (
   <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="sm">
     {targets.map((target) => (
       <Card
@@ -25,10 +32,10 @@ export const TargetsGrid = ({ targets, disabled, onChoose, registerTargetRef }: 
       >
         <Stack gap="xs">
           <Text fw={700} size="md">
-            {target.title}
+            {optionLabels?.[target.id] ?? target.title}
           </Text>
-          <Text size="sm" c="dimmed">
-            Выберите карточку, чтобы завершить раунд.
+          <Text size="xs" c="dimmed">
+            ID: {target.id}
           </Text>
         </Stack>
       </Card>

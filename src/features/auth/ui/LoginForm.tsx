@@ -17,9 +17,9 @@ export const LoginForm = () => {
     setUser({
       id: 'demo-user',
       name,
-    }),
+    });
 
-      login();
+    login();
   };
 
   const handleLogout = () => {

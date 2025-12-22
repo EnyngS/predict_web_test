@@ -4,6 +4,7 @@ import type { TargetLayout } from '../model/types';
 
 export const useTargetsLayout = () => {
   const elementsRef = useRef(new Map<string, HTMLElement>());
+  const refCallbacksRef = useRef(new Map<string, (node: HTMLElement | null) => void>());
   const layoutsRef = useRef<TargetLayout[]>([]);
 
   const computeLayouts = useCallback(() => {
@@ -43,12 +44,23 @@ export const useTargetsLayout = () => {
     [computeLayouts],
   );
 
+  const getRegisterTargetRef = useCallback(
+    (targetId: string) => {
+      const existing = refCallbacksRef.current.get(targetId);
+      if (existing) return existing;
+      const cb = registerTargetRef(targetId);
+      refCallbacksRef.current.set(targetId, cb);
+      return cb;
+    },
+    [registerTargetRef],
+  );
+
   const getLayout = useCallback(() => {
     return layoutsRef.current.length ? layoutsRef.current : computeLayouts();
   }, [computeLayouts]);
 
   return {
-    registerTargetRef,
+    registerTargetRef: getRegisterTargetRef,
     getLayout,
   };
 };
