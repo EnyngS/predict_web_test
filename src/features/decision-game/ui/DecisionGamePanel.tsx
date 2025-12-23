@@ -1,9 +1,10 @@
-import { Badge, Button, Card, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
 
 import { useDecisionExperiment } from '../hooks/useDecisionExperiment';
 import { ControlBar } from './ControlBar';
 import { DebugPanel } from './DebugPanel';
 import { ExperimentSummary } from './ExperimentSummary';
+import { DiagnosticsPanel } from './DiagnosticsPanel';
 import { TargetsGrid } from './TargetsGrid';
 
 const phaseText = (phase: ReturnType<typeof useDecisionExperiment>['phase']) => {
@@ -46,14 +47,24 @@ export const DecisionGamePanel = () => {
     modelState,
     lastPrediction,
     lastResult,
-    accuracy,
+    clickTimeAccuracy,
+    alarmMetrics,
     summary,
     phase2Runs,
     runCount,
     currentRunId,
-    currentRunNumber,
+    runMetrics,
+    trainingHistory,
+    trainingStats,
+    phase2Results,
+    clickOutcomes,
+    clickMetrics,
+    debugCandidatesEnabled,
+    setDebugCandidatesEnabled,
+    candidateDebugLogs,
+    precisionRecallByThreshold,
+    clearDiagnostics,
     mode,
-    setMode,
     currentTask,
     lastAnswerCorrect,
     startPhase2Run,
@@ -193,18 +204,36 @@ export const DecisionGamePanel = () => {
         modelState={modelState}
         lastPrediction={lastPrediction}
         lastResult={lastResult}
-        accuracy={accuracy}
+        clickTimeAccuracy={clickTimeAccuracy}
+        alarmMetrics={alarmMetrics}
+        trainingStats={trainingStats}
+        clickMetrics={clickMetrics}
+        debugCandidatesEnabled={debugCandidatesEnabled}
+        onToggleDebugCandidates={setDebugCandidatesEnabled}
+        candidateDebugLogs={candidateDebugLogs}
       />
 
       {summary ? (
         <ExperimentSummary
           samples={summary.samples}
           results={summary.results}
-          accuracy={summary.accuracy}
+          clickAccuracy={summary.clickAccuracy}
+          clickTotal={summary.clickTotal}
+          alarmMetrics={summary.alarmMetrics}
           runNumber={summary.runNumber}
           runs={phase2Runs}
         />
       ) : null}
+
+      <DiagnosticsPanel
+        trainingHistory={trainingHistory}
+        runMetrics={runMetrics}
+        phase2Results={phase2Results}
+        clickOutcomes={clickOutcomes}
+        precisionRecallByThreshold={precisionRecallByThreshold}
+        onClear={clearDiagnostics}
+        clearDisabled={phase === 'training' || (phase === 'phase2' && Boolean(currentRunId))}
+      />
     </Stack>
   );
 };

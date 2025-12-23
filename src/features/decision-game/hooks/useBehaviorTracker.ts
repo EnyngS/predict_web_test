@@ -13,7 +13,8 @@ export const useBehaviorTracker = ({ throttleMs }: Options) => {
     start: () => tracker.start(),
     stop: () => tracker.stop(),
     clear: () => tracker.clear(),
-    getRecentEvents: (windowMs: number) => tracker.getRecentEvents(windowMs),
+    getRecentEvents: (windowMs: number, endTimeMs?: number) =>
+      tracker.getRecentEvents(windowMs, endTimeMs),
     getStats: (windowMs: number) => tracker.getStats(windowMs),
   };
 };

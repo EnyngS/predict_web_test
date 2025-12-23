@@ -42,9 +42,8 @@ export class BehaviorTracker {
     this.isTracking = false;
   }
 
-  getRecentEvents(windowMs: number): RawEvent[] {
-    const now = performance.now();
-    const cutoff = now - windowMs;
+  getRecentEvents(windowMs: number, endTimeMs: number = performance.now()): RawEvent[] {
+    const cutoff = endTimeMs - windowMs;
     // Walk from the end backwards to find the first event within the window to avoid full scan.
     let start = this.events.length;
     while (start > 0 && this.events[start - 1].t >= cutoff) {
@@ -53,7 +52,15 @@ export class BehaviorTracker {
     if (start > 0) {
       this.events.splice(0, start);
     }
-    return [...this.events];
+    if (!this.events.length) return [];
+    if (this.events[this.events.length - 1].t <= endTimeMs) {
+      return [...this.events];
+    }
+    let end = this.events.length;
+    while (end > 0 && this.events[end - 1].t > endTimeMs) {
+      end -= 1;
+    }
+    return this.events.slice(0, end);
   }
 
   clear() {

@@ -1,16 +1,26 @@
 import { Card, Group, Stack, Text } from '@mantine/core';
 
-import type { Phase2Run } from '../model/types';
+import type { AlarmMetrics, Phase2Run } from '../model/types';
 
 type Props = {
   samples: number;
   results: number;
-  accuracy: number;
+  clickAccuracy: number;
+  clickTotal: number;
+  alarmMetrics: AlarmMetrics;
   runNumber?: number;
   runs?: Phase2Run[];
 };
 
-export const ExperimentSummary = ({ samples, results, accuracy, runNumber, runs }: Props) => (
+export const ExperimentSummary = ({
+  samples,
+  results,
+  clickAccuracy,
+  clickTotal,
+  alarmMetrics,
+  runNumber,
+  runs,
+}: Props) => (
   <Card withBorder radius="md" shadow="xs" padding="md">
     <Stack gap="xs">
       <Text fw={700}>Experiment summary</Text>
@@ -29,9 +39,19 @@ export const ExperimentSummary = ({ samples, results, accuracy, runNumber, runs 
         </Stack>
         <Stack gap={2}>
           <Text size="sm" c="dimmed">
-            Accuracy (last run)
+            Click-time accuracy (last run)
           </Text>
-          <Text fw={600}>{(accuracy * 100).toFixed(1)}%</Text>
+          <Text fw={600}>
+            {(clickAccuracy * 100).toFixed(1)}% ({clickTotal})
+          </Text>
+        </Stack>
+        <Stack gap={2}>
+          <Text size="sm" c="dimmed">
+            Alarm precision / recall (last run)
+          </Text>
+          <Text fw={600}>
+            {(alarmMetrics.precision * 100).toFixed(1)}% / {(alarmMetrics.recall * 100).toFixed(1)}%
+          </Text>
         </Stack>
       </Group>
       {runNumber ? (
@@ -46,8 +66,7 @@ export const ExperimentSummary = ({ samples, results, accuracy, runNumber, runs 
           </Text>
           <Stack gap={4}>
             {runs.map((run, idx) => {
-              const clicks = run.metrics.tp + run.metrics.fn;
-              const runAccuracy = clicks ? (run.metrics.tp / clicks) * 100 : 0;
+              const runAccuracy = run.clickMetrics.accuracy * 100;
               return (
                 <Group key={run.runId} justify="space-between" align="flex-start">
                   <Text size="sm">
@@ -55,7 +74,7 @@ export const ExperimentSummary = ({ samples, results, accuracy, runNumber, runs 
                   </Text>
                   <Stack gap={2} align="flex-end">
                     <Text size="sm" c="dimmed">
-                      acc {runAccuracy.toFixed(1)}% · precision {(run.metrics.precision * 100).toFixed(1)}% · recall {(run.metrics.recall * 100).toFixed(1)}%
+                      click acc {runAccuracy.toFixed(1)}% ‚ú precision {(run.metrics.precision * 100).toFixed(1)}% ‚ú recall {(run.metrics.recall * 100).toFixed(1)}%
                     </Text>
                     {run.metrics.avgLeadTimeMs !== null ? (
                       <Text size="xs" c="dimmed">

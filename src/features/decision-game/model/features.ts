@@ -26,7 +26,10 @@ const buildCandidateList = (
 
   scored.sort((a, b) => {
     if (b.hover !== a.hover) return b.hover - a.hover;
-    return a.dist - b.dist;
+    if (a.dist !== b.dist) return a.dist - b.dist;
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
   });
 
   return scored.slice(0, candidateCount).map((item) => item.id);
@@ -92,13 +95,23 @@ export const extractFeatures = (
     id: layout.id,
     dist: distance(last.x, last.y, layout.centerX, layout.centerY),
   }));
-  distances.sort((a, b) => a.dist - b.dist);
+  distances.sort((a, b) => {
+    if (a.dist !== b.dist) return a.dist - b.dist;
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  });
 
   const minDist = distances[0]?.dist ?? 1;
   const distTop3 = clampArray(distances.map((item) => item.dist), 3, 1);
   const hoverTop = clampArray(
     Array.from(hoverDurations.entries())
-      .sort((a, b) => b[1] - a[1])
+      .sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        if (a[0] < b[0]) return -1;
+        if (a[0] > b[0]) return 1;
+        return 0;
+      })
       .map(([, value]) => value),
     3,
     0,

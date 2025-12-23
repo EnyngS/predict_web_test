@@ -1,17 +1,30 @@
-import { Badge, Card, Group, Stack, Text } from '@mantine/core';
+import { Badge, Card, Group, Stack, Switch, Text } from '@mantine/core';
 
 import type { PredictionModelState } from '../model/predictionModel';
-import type { Phase2Result, PredictionState } from '../model/types';
+import type {
+  AlarmMetrics,
+  CandidateDebugLog,
+  ClickMetrics,
+  Phase2Result,
+  PredictionState,
+  TrainingStats,
+} from '../model/types';
 
 type Props = {
   modelState: PredictionModelState;
   lastPrediction: PredictionState;
   lastResult?: Phase2Result;
-  accuracy: number;
+  clickTimeAccuracy: number;
+  alarmMetrics: AlarmMetrics;
+  trainingStats: TrainingStats | null;
+  clickMetrics: ClickMetrics;
+  debugCandidatesEnabled: boolean;
+  onToggleDebugCandidates: (next: boolean) => void;
+  candidateDebugLogs: CandidateDebugLog[];
 };
 
 const formatLastOutcome = (outcome?: Phase2Result) => {
-  if (!outcome) return '—';
+  if (!outcome) return '¢?"';
   const parts: string[] = [outcome.type];
   if (outcome.actualTargetId) parts.push(`actual: ${outcome.actualTargetId}`);
   if (outcome.predictedTargetId) parts.push(`predicted: ${outcome.predictedTargetId}`);
@@ -19,35 +32,108 @@ const formatLastOutcome = (outcome?: Phase2Result) => {
   return parts.join(' | ');
 };
 
-export const DebugPanel = ({ modelState, lastPrediction, lastResult, accuracy }: Props) => (
-  <Card withBorder shadow="xs" padding="sm" radius="md">
-    <Stack gap="xs">
-      <Group gap="xs">
-        <Text fw={600} size="sm">
-          Статус модели:
-        </Text>
-        <Badge color={modelState.status === 'ready' ? 'green' : 'gray'}>
-          {modelState.status}
-        </Badge>
-      </Group>
-      {modelState.error ? (
-        <Text size="xs" c="red">
-          {modelState.error}
-        </Text>
-      ) : null}
+const formatPercent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-      <Stack gap={2}>
-        <Text size="sm" fw={600}>
-          Последнее предсказание:
-        </Text>
-        <Text size="sm">
-          {lastPrediction.predictedTargetId
-            ? `target: ${lastPrediction.predictedTargetId} (${(lastPrediction.confidence ?? 0).toFixed(2)})`
-            : '—'}
-        </Text>
-        <Text size="sm">Последний тест: {formatLastOutcome(lastResult)}</Text>
-        <Text size="sm">Точность теста: {(accuracy * 100).toFixed(1)}%</Text>
+const formatDebugLog = (entry: CandidateDebugLog) => {
+  const top1 = entry.top1Prob !== null ? entry.top1Prob.toFixed(2) : '-';
+  const top2 = entry.top2Prob !== null ? entry.top2Prob.toFixed(2) : '-';
+  const margin = entry.margin !== null ? entry.margin.toFixed(2) : '-';
+  return `label ${entry.labelTargetId} idx ${entry.labelIndex} in ${entry.labelInCandidates ? 'yes' : 'no'} | top1 ${top1} top2 ${top2} margin ${margin} | candidates [${entry.candidateTargetIds.join(', ')}]`;
+};
+
+export const DebugPanel = ({
+  modelState,
+  lastPrediction,
+  lastResult,
+  clickTimeAccuracy,
+  alarmMetrics,
+  trainingStats,
+  clickMetrics,
+  debugCandidatesEnabled,
+  onToggleDebugCandidates,
+  candidateDebugLogs,
+}: Props) => {
+  const isDev = process.env.NODE_ENV !== 'production';
+
+  return (
+    <Card withBorder shadow="xs" padding="sm" radius="md">
+      <Stack gap="xs">
+        <Group gap="xs">
+          <Text fw={600} size="sm">
+            Статус модели:
+          </Text>
+          <Badge color={modelState.status === 'ready' ? 'green' : 'gray'}>
+            {modelState.status}
+          </Badge>
+        </Group>
+        {modelState.error ? (
+          <Text size="xs" c="red">
+            {modelState.error}
+          </Text>
+        ) : null}
+
+        <Stack gap={2}>
+          <Text size="sm" fw={600}>
+            Последнее предсказание:
+          </Text>
+          <Text size="sm">
+            {lastPrediction.predictedTargetId
+              ? `target: ${lastPrediction.predictedTargetId} (${(lastPrediction.confidence ?? 0).toFixed(2)})`
+              : '-'}
+          </Text>
+          <Text size="sm">Последний результат: {formatLastOutcome(lastResult)}</Text>
+          <Text size="sm">
+            click-time acc: {formatPercent(clickTimeAccuracy)} ({clickMetrics.correct}/{clickMetrics.total})
+          </Text>
+          <Text size="sm">
+            alarm precision {formatPercent(alarmMetrics.precision)} | recall {formatPercent(alarmMetrics.recall)}
+          </Text>
+        </Stack>
+
+        {trainingStats ? (
+          <Stack gap={2}>
+            <Text size="xs">
+              train_n {trainingStats.trainCount} | val_n {trainingStats.valCount} | featureSize{' '}
+              {trainingStats.featureSize} | outputSize {trainingStats.outputSize}
+            </Text>
+            {trainingStats.valCount < 30 ? (
+              <Text size="xs" c="orange">
+                validation noisy
+              </Text>
+            ) : null}
+          </Stack>
+        ) : null}
+
+        {isDev ? (
+          <Group gap="xs">
+            <Switch
+              size="sm"
+              checked={debugCandidatesEnabled}
+              onChange={(event) => onToggleDebugCandidates(event.currentTarget.checked)}
+              label="Debug candidates"
+            />
+          </Group>
+        ) : null}
+
+        {isDev && debugCandidatesEnabled ? (
+          <Stack gap={4}>
+            {candidateDebugLogs.length ? (
+              candidateDebugLogs
+                .slice()
+                .reverse()
+                .map((entry) => (
+                  <Text key={entry.t} size="xs" style={{ fontFamily: 'monospace' }}>
+                    {formatDebugLog(entry)}
+                  </Text>
+                ))
+            ) : (
+              <Text size="xs" c="dimmed">
+                No candidate logs yet.
+              </Text>
+            )}
+          </Stack>
+        ) : null}
       </Stack>
-    </Stack>
-  </Card>
-);
+    </Card>
+  );
+};

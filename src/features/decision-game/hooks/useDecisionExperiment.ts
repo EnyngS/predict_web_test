@@ -7,6 +7,8 @@ import {
   ALARM_MIN_LEAD_MS,
   ALARM_THRESHOLD,
   CANDIDATE_COUNT,
+  CLICK_PREDICTION_LEAD_MS,
+  DEBUG_CLICK_LOG_LIMIT,
   MOVE_THROTTLE_MS,
   PHASE1_TRIALS,
   PHASE2_TRIALS,
@@ -22,6 +24,8 @@ import type {
   AlarmEvent,
   AlarmMetrics,
   CandidateTrainingSample,
+  CandidateDebugLog,
+  ClickMetrics,
   InteractionMode,
   Phase,
   Phase2Result,
@@ -31,6 +35,7 @@ import type {
   TrialTask,
   TrainingSample,
 } from '../model/types';
+import type { ClickOutcome, RunMetrics } from '../../../shared/lib/metrics/types';
 const DEFAULT_TARGETS: Target[] = 'ABCDEFGHIJ'.split('').map((id) => ({
   id,
   title: `Вариант ${id}`,
@@ -107,6 +112,13 @@ const computeAlarmMetrics = (outcomes: Phase2Result[]): AlarmMetrics => {
   return { tp, fp, fn, precision, recall, avgLeadTimeMs };
 };
 
+const computeClickMetrics = (clicks: ClickOutcome[]): ClickMetrics => {
+  const total = clicks.length;
+  const correct = clicks.filter((item) => item.isCorrect).length;
+  const accuracy = total ? correct / total : 0;
+  return { total, correct, accuracy };
+};
+
 const createRunId = () => `run-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 export const useDecisionExperiment = () => {
@@ -117,7 +129,25 @@ export const useDecisionExperiment = () => {
   const behaviorTracker = useBehaviorTracker({
     throttleMs: MOVE_THROTTLE_MS,
   });
-  const { state: modelState, predict, train, load, reset: resetModel } = usePredictionModel();
+  const {
+    state: modelState,
+    predict,
+    train,
+    load,
+    reset: resetModel,
+    trainingHistory,
+    trainingStats,
+    resetTrainingHistory,
+  } = usePredictionModel();
+
+  const createEmptyPredictionState = useCallback<() => PredictionState>(
+    () => ({
+      predictedTargetId: null,
+      confidence: null,
+      candidateTargetIds: [],
+    }),
+    [],
+  );
 
   const [phase, setPhase] = useState<Phase>('idle');
   const [mode, setModeState] = useState<InteractionMode>('task');
@@ -126,18 +156,18 @@ export const useDecisionExperiment = () => {
   const [phase2Runs, setPhase2Runs] = useState<Phase2Run[]>([]);
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
   const [phase2Results, setPhase2Results] = useState<Phase2Result[]>([]);
-  const [lastPrediction, setLastPrediction] = useState<PredictionState>({
-    predictedTargetId: null,
-    confidence: null,
-    candidateTargetIds: [],
-  });
+  const [clickOutcomes, setClickOutcomes] = useState<ClickOutcome[]>([]);
+  const [debugCandidatesEnabled, setDebugCandidatesEnabled] = useState(false);
+  const [candidateDebugLogs, setCandidateDebugLogs] = useState<CandidateDebugLog[]>([]);
+  const [lastPrediction, setLastPrediction] = useState<PredictionState>(createEmptyPredictionState);
   const [currentTask, setCurrentTask] = useState<TrialTask | null>(() =>
     generateTask(DEFAULT_TARGETS),
   );
   const [lastAnswerCorrect, setLastAnswerCorrect] = useState<boolean | null>(null);
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
   const [summary, setSummary] = useState<{
-    accuracy: number;
+    clickAccuracy: number;
+    clickTotal: number;
     samples: number;
     results: number;
     alarmMetrics: AlarmMetrics;
@@ -145,43 +175,101 @@ export const useDecisionExperiment = () => {
     runNumber?: number;
   } | null>(null);
 
+  const lastPredictionRef = useRef<PredictionState>(createEmptyPredictionState());
   const pendingAlarmsRef = useRef<AlarmEvent[]>([]);
   const alarmCooldownUntilRef = useRef(0);
   const outcomesRef = useRef<Phase2Result[]>([]);
+  const clickOutcomesRef = useRef<ClickOutcome[]>([]);
+  const isDev = process.env.NODE_ENV !== 'production';
 
-  const pushOutcome = useCallback(
-    (outcome: Phase2Result) => {
-      outcomesRef.current = [...outcomesRef.current, outcome];
-      setPhase2Results(outcomesRef.current);
+  const setPredictionState = useCallback((next: PredictionState) => {
+    lastPredictionRef.current = next;
+    setLastPrediction(next);
+  }, []);
+
+  const setOutcomes = useCallback(
+    (nextOutcomes: Phase2Result[]) => {
+      const capped =
+        nextOutcomes.length > 500 ? nextOutcomes.slice(nextOutcomes.length - 500) : nextOutcomes;
+      outcomesRef.current = capped;
+      setPhase2Results(capped);
       if (currentRunId) {
         setPhase2Runs((runs) =>
           runs.map((run) =>
             run.runId === currentRunId
               ? {
                   ...run,
-                  outcomes: outcomesRef.current,
-                  metrics: computeAlarmMetrics(outcomesRef.current),
+                  outcomes: capped,
+                  metrics: computeAlarmMetrics(capped),
                 }
               : run,
           ),
         );
       }
+      return capped;
     },
     [currentRunId],
   );
 
-  const finalizeOutcomes = useCallback((forceExpire = false) => {
-    const now = Date.now();
-    const { active, expired } = pruneExpiredAlarms(
-      pendingAlarmsRef.current,
-      now,
-      ALARM_HORIZON_MS,
-    );
-    const toFlush = forceExpire ? [...expired, ...active] : expired;
-    pendingAlarmsRef.current = forceExpire ? [] : active;
-    toFlush.forEach((alarm) => pushOutcome(toFpOutcome(alarm)));
-    return outcomesRef.current;
-  }, [pushOutcome]);
+  const pushOutcome = useCallback(
+    (outcome: Phase2Result) => setOutcomes([...outcomesRef.current, outcome]),
+    [setOutcomes],
+  );
+
+  const pushClickOutcome = useCallback(
+    (outcome: ClickOutcome) => {
+      const next = [...clickOutcomesRef.current, outcome];
+      const capped = next.length > 500 ? next.slice(next.length - 500) : next;
+      clickOutcomesRef.current = capped;
+      setClickOutcomes(capped);
+      if (currentRunId) {
+        const metrics = computeClickMetrics(capped);
+        setPhase2Runs((runs) =>
+          runs.map((run) =>
+            run.runId === currentRunId ? { ...run, clickMetrics: metrics } : run,
+          ),
+        );
+      }
+      return capped;
+    },
+    [currentRunId],
+  );
+
+  const pushCandidateDebugLog = useCallback(
+    (entry: CandidateDebugLog) => {
+      if (!isDev || !debugCandidatesEnabled) return;
+      setCandidateDebugLogs((prev) => {
+        const next = [...prev, entry];
+        return next.length > DEBUG_CLICK_LOG_LIMIT
+          ? next.slice(next.length - DEBUG_CLICK_LOG_LIMIT)
+          : next;
+      });
+    },
+    [debugCandidatesEnabled, isDev],
+  );
+
+  const finalizeOutcomes = useCallback(
+    (forceExpire = false, baseOutcomes?: Phase2Result[]) => {
+      const now = Date.now();
+      const { active, expired } = pruneExpiredAlarms(
+        pendingAlarmsRef.current,
+        now,
+        ALARM_HORIZON_MS,
+      );
+      const toFlush = forceExpire ? [...expired, ...active] : expired;
+      pendingAlarmsRef.current = forceExpire ? [] : active;
+      if (!toFlush.length) {
+        return baseOutcomes ? setOutcomes(baseOutcomes) : outcomesRef.current;
+      }
+      const seed = baseOutcomes ?? outcomesRef.current;
+      const flushed = toFlush.reduce<Phase2Result[]>(
+        (acc, alarm) => [...acc, toFpOutcome(alarm)],
+        seed,
+      );
+      return setOutcomes(flushed);
+    },
+    [setOutcomes],
+  );
 
   const setMode = useCallback(
     (nextMode: InteractionMode) => {
@@ -224,11 +312,7 @@ export const useDecisionExperiment = () => {
         .filter((event) => event.type === 'move'); // ignore click events to keep look-ahead clean
       const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
       if (!featurePack) {
-        setLastPrediction({
-          predictedTargetId: null,
-          confidence: null,
-          candidateTargetIds: [],
-        });
+        setPredictionState(createEmptyPredictionState());
         return;
       }
       const probabilities = predict(featurePack.features);
@@ -238,7 +322,7 @@ export const useDecisionExperiment = () => {
       const topIndex = probabilities.indexOf(Math.max(...probabilities));
       const predictedTargetId = candidateTargetIds[topIndex] ?? null;
       const confidence = probabilities[topIndex] ?? null;
-      setLastPrediction({ predictedTargetId, confidence, candidateTargetIds });
+      setPredictionState({ predictedTargetId, confidence, candidateTargetIds });
 
       if (
         predictedTargetId &&
@@ -267,6 +351,8 @@ export const useDecisionExperiment = () => {
     modelState.status,
     predict,
     phase,
+    createEmptyPredictionState,
+    setPredictionState,
     pushOutcome,
   ]);
 
@@ -302,14 +388,17 @@ export const useDecisionExperiment = () => {
       outcomesRef.current = [];
       pendingAlarmsRef.current = [];
       alarmCooldownUntilRef.current = 0;
-      setLastPrediction({ predictedTargetId: null, confidence: null, candidateTargetIds: [] });
+      setPredictionState(createEmptyPredictionState());
+      setClickOutcomes([]);
+      clickOutcomesRef.current = [];
+      setCandidateDebugLogs([]);
       setSessionStartedAt((prev) => (resetSamples ? Date.now() : prev ?? Date.now()));
       setSummary(null);
       setLastAnswerCorrect(null);
       setCurrentTask(mode === 'task' ? generateTask(targets) : null);
       behaviorTracker.clear();
     },
-    [behaviorTracker, mode, phase, targets],
+    [behaviorTracker, createEmptyPredictionState, mode, phase, setPredictionState, targets],
   );
 
   const addTrainingRound = useCallback(() => {
@@ -329,26 +418,43 @@ export const useDecisionExperiment = () => {
     setPhase2Results([]);
     setPhase2Runs([]);
     setCurrentRunId(null);
-    setLastPrediction({ predictedTargetId: null, confidence: null, candidateTargetIds: [] });
+    setPredictionState(createEmptyPredictionState());
+    setClickOutcomes([]);
+    clickOutcomesRef.current = [];
+    setCandidateDebugLogs([]);
+    resetTrainingHistory();
     setCurrentTask(mode === 'task' ? generateTask(targets) : null);
     setSummary(null);
     setLastAnswerCorrect(null);
     setSessionStartedAt(null);
     await resetModel();
-  }, [behaviorTracker, mode, resetModel, targets]);
+  }, [
+    behaviorTracker,
+    createEmptyPredictionState,
+    mode,
+    resetModel,
+    resetTrainingHistory,
+    setPredictionState,
+    targets,
+  ]);
 
   const finishExperiment = useCallback(
-    async (results: Phase2Result[]) => {
+    async (results: Phase2Result[], clicks: ClickOutcome[]) => {
       behaviorTracker.stop();
       const now = Date.now();
       const alarmMetrics = computeAlarmMetrics(results);
-      const clicksTotal = alarmMetrics.tp + alarmMetrics.fn;
-      const accuracy = clicksTotal ? alarmMetrics.tp / clicksTotal : 0;
+      const clickMetrics = computeClickMetrics(clicks);
       let updatedRuns = phase2Runs;
       if (currentRunId) {
         updatedRuns = phase2Runs.map((run) =>
           run.runId === currentRunId
-            ? { ...run, finishedAt: now, outcomes: results, metrics: alarmMetrics }
+            ? {
+                ...run,
+                finishedAt: now,
+                outcomes: results,
+                metrics: alarmMetrics,
+                clickMetrics,
+              }
             : run,
         );
         setPhase2Runs(updatedRuns);
@@ -357,7 +463,8 @@ export const useDecisionExperiment = () => {
         ? updatedRuns.findIndex((run) => run.runId === currentRunId)
         : -1;
       setSummary({
-        accuracy,
+        clickAccuracy: clickMetrics.accuracy,
+        clickTotal: clickMetrics.total,
         samples: trainingSamples.length,
         results: results.length,
         alarmMetrics,
@@ -379,8 +486,9 @@ export const useDecisionExperiment = () => {
     [behaviorTracker, currentRunId, phase2Runs, sessionStartedAt, targets, trainingSamples],
   );
 
-  const startPhase2Run = useCallback(() => {
-    if (modelState.status !== 'ready') return;
+  const startPhase2Run = useCallback((options?: { force?: boolean }) => {
+    const force = options?.force ?? false;
+    if (modelState.status !== 'ready' && !force) return;
     if (currentRunId) return;
     const runId = createRunId();
     setPhase('phase2');
@@ -397,14 +505,26 @@ export const useDecisionExperiment = () => {
         startedAt: Date.now(),
         outcomes: [],
         metrics: computeAlarmMetrics([]),
+        clickMetrics: { total: 0, correct: 0, accuracy: 0 },
       },
     ]);
-    setLastPrediction({ predictedTargetId: null, confidence: null, candidateTargetIds: [] });
+    setPredictionState(createEmptyPredictionState());
+    setClickOutcomes([]);
+    clickOutcomesRef.current = [];
+    setCandidateDebugLogs([]);
     setLastAnswerCorrect(null);
     setCurrentTask(mode === 'task' ? generateTask(targets) : null);
     setSummary(null);
     behaviorTracker.clear();
-  }, [behaviorTracker, currentRunId, mode, modelState.status, targets]);
+  }, [
+    behaviorTracker,
+    createEmptyPredictionState,
+    currentRunId,
+    mode,
+    modelState.status,
+    setPredictionState,
+    targets,
+  ]);
 
   const beginTraining = useCallback(
     async (samples: TrainingSample[]) => {
@@ -415,25 +535,24 @@ export const useDecisionExperiment = () => {
         setPhase2Runs([]);
         setCurrentRunId(null);
         setPhase2Results([]);
-        setLastPrediction({
-          predictedTargetId: null,
-          confidence: null,
-          candidateTargetIds: [],
-        });
+        setPredictionState(createEmptyPredictionState());
         setSummary(null);
         setTrialIndex(0);
-        startPhase2Run();
+        startPhase2Run({ force: true });
       } else {
         setPhase('finished');
       }
     },
-    [candidateCount, startPhase2Run, train],
+    [candidateCount, createEmptyPredictionState, setPredictionState, startPhase2Run, train],
   );
 
   useEffect(() => {
-    if(modelState.status === 'ready') startPhase2Run();
-      
-  }, [modelState.status])
+    if (modelState.status !== 'ready' || phase !== 'idle' || currentRunId) return;
+    const timer = window.setTimeout(() => {
+      startPhase2Run();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [currentRunId, modelState.status, phase, startPhase2Run]);
 
   const handleChoice = useCallback(
     (targetId: string) => {
@@ -444,7 +563,9 @@ export const useDecisionExperiment = () => {
       }
 
       if (phase === 'phase1') {
-        const events = behaviorTracker.getRecentEvents(SAMPLE_WINDOW_MS);
+        const clickTime = performance.now();
+        const sampleEndMs = Math.max(0, clickTime - CLICK_PREDICTION_LEAD_MS);
+        const events = behaviorTracker.getRecentEvents(SAMPLE_WINDOW_MS, sampleEndMs);
         const sample = buildTrainingSample(events, getLayout(), targetId, candidateCount);
         const updatedSamples = sample ? [...trainingSamples, sample] : trainingSamples;
         if (sample) setTrainingSamples(updatedSamples);
@@ -464,41 +585,126 @@ export const useDecisionExperiment = () => {
       if (phase === 'phase2') {
         if (!currentRunId) return;
         const tClick = Date.now();
-        const pruned = pruneExpiredAlarms(pendingAlarmsRef.current, tClick, ALARM_HORIZON_MS);
-        pendingAlarmsRef.current = pruned.active;
-        pruned.expired.forEach((alarm) => pushOutcome(toFpOutcome(alarm)));
+        const clickTime = performance.now();
+        const sampleEndMs = Math.max(0, clickTime - CLICK_PREDICTION_LEAD_MS);
+        const events = behaviorTracker.getRecentEvents(SAMPLE_WINDOW_MS, sampleEndMs);
+        const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
+        const probabilities = featurePack ? predict(featurePack.features) : null;
 
-        const matchedAlarm = matchAlarmToClick(
-          pendingAlarmsRef.current,
-          tClick,
-          targetId,
-        );
-        if (matchedAlarm) {
-          pendingAlarmsRef.current = pendingAlarmsRef.current.filter(
-            (alarm) => alarm.id !== matchedAlarm.id,
-          );
-          pushOutcome({
-            type: 'TP',
-            tAlarm: matchedAlarm.tAlarm,
-            tClick,
-            actualTargetId: targetId,
-            predictedTargetId: matchedAlarm.predictedTargetId,
-            confidence: matchedAlarm.confidence,
-            leadTimeMs: tClick - matchedAlarm.tAlarm,
+        const candidateTargetIds = featurePack?.candidateTargetIds ?? [];
+        const labelIndex = candidateTargetIds.indexOf(targetId);
+        const labelInCandidates = labelIndex !== -1;
+
+        let predictedAtClick: string | null = null;
+        let confidenceAtClick: number | null = null;
+        let top1Prob: number | null = null;
+        let top2Prob: number | null = null;
+        let margin: number | null = null;
+        let top1TargetId: string | undefined;
+
+        if (probabilities && probabilities.length === candidateCount) {
+          let firstIdx = -1;
+          let secondIdx = -1;
+          let firstVal = -Infinity;
+          let secondVal = -Infinity;
+          probabilities.forEach((value, idx) => {
+            if (value > firstVal) {
+              secondVal = firstVal;
+              secondIdx = firstIdx;
+              firstVal = value;
+              firstIdx = idx;
+            } else if (value > secondVal) {
+              secondVal = value;
+              secondIdx = idx;
+            }
           });
-        } else {
-          pushOutcome({
-            type: 'FN',
-            tClick,
-            actualTargetId: targetId,
-          });
+          if (firstIdx >= 0) {
+            predictedAtClick = candidateTargetIds[firstIdx] ?? null;
+            confidenceAtClick = probabilities[firstIdx] ?? null;
+            top1Prob = probabilities[firstIdx] ?? null;
+            top1TargetId = candidateTargetIds[firstIdx];
+          }
+          if (secondIdx >= 0) {
+            top2Prob = probabilities[secondIdx] ?? null;
+          }
+          if (top1Prob !== null && top2Prob !== null) {
+            margin = top1Prob - top2Prob;
+          }
         }
+
+        const pruned = pruneExpiredAlarms(pendingAlarmsRef.current, tClick, ALARM_HORIZON_MS);
+        let activeAlarms = pruned.active;
+
+        const matchedAlarm = matchAlarmToClick(activeAlarms, tClick, targetId);
+        if (matchedAlarm) {
+          activeAlarms = activeAlarms.filter((alarm) => alarm.id !== matchedAlarm.id);
+        }
+        pendingAlarmsRef.current = activeAlarms;
+
+        let nextOutcomes = outcomesRef.current;
+        if (pruned.expired.length) {
+          nextOutcomes = [
+            ...nextOutcomes,
+            ...pruned.expired.map((alarm) => toFpOutcome(alarm)),
+          ];
+        }
+
+        let leadMs: number | null = null;
+        if (matchedAlarm) {
+          leadMs = tClick - matchedAlarm.tAlarm;
+          nextOutcomes = [
+            ...nextOutcomes,
+            {
+              type: 'TP',
+              tAlarm: matchedAlarm.tAlarm,
+              tClick,
+              actualTargetId: targetId,
+              predictedTargetId: matchedAlarm.predictedTargetId,
+              confidence: matchedAlarm.confidence,
+              leadTimeMs: leadMs ?? undefined,
+            },
+          ];
+        } else {
+          nextOutcomes = [
+            ...nextOutcomes,
+            {
+              type: 'FN',
+              tClick,
+              actualTargetId: targetId,
+            },
+          ];
+        }
+
+        const updatedOutcomes = setOutcomes(nextOutcomes);
+
+        const clickOutcome: ClickOutcome = {
+          t: tClick,
+          runId: currentRunId ?? undefined,
+          actualTargetId: targetId,
+          predictedTargetId: predictedAtClick ?? null,
+          confidence: confidenceAtClick ?? null,
+          isCorrect: Boolean(predictedAtClick && predictedAtClick === targetId),
+          leadMs,
+        };
+        const updatedClicks = pushClickOutcome(clickOutcome);
+
+        pushCandidateDebugLog({
+          t: tClick,
+          candidateTargetIds,
+          labelTargetId: targetId,
+          labelIndex,
+          labelInCandidates,
+          top1TargetId,
+          top1Prob,
+          top2Prob,
+          margin,
+        });
 
         setTrialIndex((prev) => {
           const next = prev + 1;
           if (next >= PHASE2_TRIALS) {
-            const finalized = finalizeOutcomes(true);
-            finishExperiment(finalized);
+            const finalized = finalizeOutcomes(true, updatedOutcomes);
+            finishExperiment(finalized, updatedClicks);
           }
           if (mode === 'task' && next < PHASE2_TRIALS) {
             setCurrentTask(generateTask(targets));
@@ -517,8 +723,11 @@ export const useDecisionExperiment = () => {
       phase,
       mode,
       currentTask,
-      pushOutcome,
+      predict,
+      pushCandidateDebugLog,
+      pushClickOutcome,
       currentRunId,
+      setOutcomes,
       trainingSamples,
       targets,
     ],
@@ -531,13 +740,13 @@ export const useDecisionExperiment = () => {
       startPhase2Run();
     } else if (phase === 'phase2') {
       const finalized = finalizeOutcomes(true);
-      finishExperiment(finalized);
+      finishExperiment(finalized, clickOutcomesRef.current);
     }
   }, [finalizeOutcomes, finishExperiment, phase, startPhase1, startPhase2Run]);
 
   const alarmMetrics = useMemo(() => computeAlarmMetrics(phase2Results), [phase2Results]);
-  const clicksTotal = alarmMetrics.tp + alarmMetrics.fn;
-  const accuracy = clicksTotal ? alarmMetrics.tp / clicksTotal : 0;
+  const clickMetrics = useMemo(() => computeClickMetrics(clickOutcomes), [clickOutcomes]);
+  const clickTimeAccuracy = clickMetrics.accuracy;
 
   const lastResult = phase2Results[phase2Results.length - 1];
   const currentRunIndex = currentRunId
@@ -545,6 +754,59 @@ export const useDecisionExperiment = () => {
     : -1;
   const currentRunNumber = currentRunIndex >= 0 ? currentRunIndex + 1 : null;
   const runCount = phase2Runs.length;
+  const runMetrics: RunMetrics[] = useMemo(
+    () =>
+      phase2Runs.map((run, idx) => {
+        const runAccuracy = run.clickMetrics.accuracy;
+        return {
+          runId: idx + 1,
+          startedAt: run.startedAt,
+          finishedAt: run.finishedAt,
+          accuracy: runAccuracy,
+          precision: run.metrics.precision,
+          recall: run.metrics.recall,
+          avgLeadMs: run.metrics.avgLeadTimeMs ?? undefined,
+          outcomesCount: run.outcomes.length,
+        };
+      }),
+    [phase2Runs],
+  );
+
+  const precisionRecallByThreshold = useMemo(() => {
+    const thresholds = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
+    const totalPositives =
+      phase2Results.filter((item) => item.type === 'TP').length +
+      phase2Results.filter((item) => item.type === 'FN').length;
+    const tpWithConfidence = phase2Results.filter(
+      (item): item is Phase2Result & { confidence: number } =>
+        item.type === 'TP' && typeof item.confidence === 'number',
+    );
+    const fpWithConfidence = phase2Results.filter(
+      (item): item is Phase2Result & { confidence: number } =>
+        item.type === 'FP' && typeof item.confidence === 'number',
+    );
+    return thresholds.map((threshold) => {
+      const tpCount = tpWithConfidence.filter((item) => item.confidence >= threshold).length;
+      const fpCount = fpWithConfidence.filter((item) => item.confidence >= threshold).length;
+      const precisionValue = tpCount + fpCount > 0 ? tpCount / (tpCount + fpCount) : 0;
+      const recallValue = totalPositives > 0 ? tpCount / totalPositives : 0;
+      return { threshold, precision: precisionValue, recall: recallValue };
+    });
+  }, [phase2Results]);
+
+  const clearDiagnostics = useCallback(() => {
+    if (phase === 'phase2' || phase === 'training') return;
+    outcomesRef.current = [];
+    pendingAlarmsRef.current = [];
+    setPhase2Results([]);
+    setPhase2Runs([]);
+    setClickOutcomes([]);
+    clickOutcomesRef.current = [];
+    setCandidateDebugLogs([]);
+    resetTrainingHistory();
+    setSummary(null);
+    setPredictionState(createEmptyPredictionState());
+  }, [createEmptyPredictionState, phase, resetTrainingHistory, setPredictionState]);
 
   return {
     targets,
@@ -556,13 +818,24 @@ export const useDecisionExperiment = () => {
     modelState,
     lastPrediction,
     lastResult,
-    accuracy,
+    clickTimeAccuracy,
     alarmMetrics,
     summary,
     phase2Runs,
+    phase2Results,
     runCount,
     currentRunId,
     currentRunNumber,
+    runMetrics,
+    trainingHistory,
+    trainingStats,
+    clickOutcomes,
+    clickMetrics,
+    debugCandidatesEnabled,
+    setDebugCandidatesEnabled,
+    candidateDebugLogs,
+    precisionRecallByThreshold,
+    clearDiagnostics,
     mode,
     setMode,
     currentTask,

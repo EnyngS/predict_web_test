@@ -1,12 +1,9 @@
-﻿import { NavLink, Stack, Title } from '@mantine/core';
-import { IconHome2, IconListDetails, IconPacman, IconSettings } from '@tabler/icons-react';
+import { NavLink, Stack } from '@mantine/core';
+import { IconPacman } from '@tabler/icons-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const links = [
-  // { label: 'Home', to: '/', icon: IconHome2 },
-  // { label: 'Catalog', to: '/catalog', icon: IconListDetails },
   { label: 'Decision Game', to: '/decision-game', icon: IconPacman },
-  // { label: 'Settings', to: '/settings', icon: IconSettings },
 ];
 
 export const Sidebar = () => {
@@ -14,7 +11,6 @@ export const Sidebar = () => {
 
   return (
     <Stack gap="xs" p="md">
-      {/* <Title order={5}>Navigation</Title> */}
       {links.map((link) => (
         <NavLink
           key={link.to}

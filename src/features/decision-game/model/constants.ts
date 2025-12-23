@@ -1,12 +1,14 @@
 export const SAMPLE_WINDOW_MS = 1000;
 export const MOVE_THROTTLE_MS = 70;
-export const PHASE1_TRIALS = 40;
-export const PHASE2_TRIALS = 20;
+export const PHASE1_TRIALS = 100;
+export const PHASE2_TRIALS = 30;
 export const PREDICTION_INTERVAL_MS = 200;
 export const CANDIDATE_COUNT = 10;
-export const ALARM_THRESHOLD = 0.65;
+export const ALARM_THRESHOLD = 0.75;
 export const ALARM_MIN_LEAD_MS = 200;
 export const ALARM_HORIZON_MS = 1200;
 export const ALARM_COOLDOWN_MS = 1200;
+export const CLICK_PREDICTION_LEAD_MS = 0;
 export const EVENTS_MAX_BUFFER_MS = 5000;
 export const EVENTS_MAX_BUFFER_SIZE = 2000;
+export const DEBUG_CLICK_LOG_LIMIT = 20;

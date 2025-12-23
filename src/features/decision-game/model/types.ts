@@ -76,6 +76,19 @@ export interface AlarmMetrics {
   avgLeadTimeMs: number | null;
 }
 
+export interface ClickMetrics {
+  total: number;
+  correct: number;
+  accuracy: number;
+}
+
+export interface TrainingStats {
+  trainCount: number;
+  valCount: number;
+  outputSize: number;
+  featureSize: number;
+}
+
 export type InteractionMode = 'random' | 'task';
 
 export interface TrialOption {
@@ -96,4 +109,17 @@ export interface Phase2Run {
   finishedAt?: number;
   outcomes: Phase2Result[];
   metrics: AlarmMetrics;
+  clickMetrics: ClickMetrics;
+}
+
+export interface CandidateDebugLog {
+  t: number;
+  candidateTargetIds: string[];
+  labelTargetId: string;
+  labelIndex: number;
+  labelInCandidates: boolean;
+  top1TargetId?: string;
+  top1Prob: number | null;
+  top2Prob: number | null;
+  margin: number | null;
 }
