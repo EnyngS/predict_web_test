@@ -43,12 +43,6 @@ const formatAlarmDebug = (state: AlarmStateSnapshot) =>
 const formatAlarmState = (state: AlarmStateSnapshot) => {
   const parts = [`state ${state.status}`];
   if (state.alarmTargetId) parts.push(`target ${state.alarmTargetId}`);
-  if (typeof state.timeToExpireMs === 'number') {
-    parts.push(`expires in ${state.timeToExpireMs.toFixed(0)}ms`);
-  }
-  if (typeof state.cooldownRemainingMs === 'number') {
-    parts.push(`cooldown ${state.cooldownRemainingMs.toFixed(0)}ms`);
-  }
   parts.push(`reason ${state.lastReason}`);
   return parts.join(' | ');
 };

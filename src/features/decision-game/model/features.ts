@@ -1,5 +1,8 @@
 import type { FeaturePack, RawEvent, TargetLayout } from './types';
 
+// Number of non-candidate features produced by extractFeatures.
+export const FEATURE_BASE_SIZE = 2 + 1 + 1 + 1 + 1 + 3 + 3 + 1;
+
 const clampArray = (arr: number[], length: number, fill = 1) => {
   if (arr.length >= length) return arr.slice(0, length);
   return [...arr, ...Array(length - arr.length).fill(fill)];
