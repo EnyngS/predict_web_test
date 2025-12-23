@@ -1,5 +1,6 @@
 import { Badge, Card, Group, Stack, Switch, Text } from '@mantine/core';
 
+import type { AlarmStateSnapshot, AlarmStats } from '../model/alarmPolicy';
 import type { PredictionModelState } from '../model/predictionModel';
 import type {
   AlarmMetrics,
@@ -16,6 +17,8 @@ type Props = {
   lastResult?: Phase2Result;
   clickTimeAccuracy: number;
   alarmMetrics: AlarmMetrics;
+  alarmState: AlarmStateSnapshot;
+  alarmStats: AlarmStats;
   trainingStats: TrainingStats | null;
   clickMetrics: ClickMetrics;
   debugCandidatesEnabled: boolean;
@@ -34,6 +37,22 @@ const formatLastOutcome = (outcome?: Phase2Result) => {
 
 const formatPercent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
+const formatAlarmDebug = (state: AlarmStateSnapshot) =>
+  `alarm: firedAt ${state.firedAt ?? '-'} target ${state.alarmTargetId ?? '-'} reason ${state.lastReason}`;
+
+const formatAlarmState = (state: AlarmStateSnapshot) => {
+  const parts = [`state ${state.status}`];
+  if (state.alarmTargetId) parts.push(`target ${state.alarmTargetId}`);
+  if (typeof state.timeToExpireMs === 'number') {
+    parts.push(`expires in ${state.timeToExpireMs.toFixed(0)}ms`);
+  }
+  if (typeof state.cooldownRemainingMs === 'number') {
+    parts.push(`cooldown ${state.cooldownRemainingMs.toFixed(0)}ms`);
+  }
+  parts.push(`reason ${state.lastReason}`);
+  return parts.join(' | ');
+};
+
 const formatDebugLog = (entry: CandidateDebugLog) => {
   const top1 = entry.top1Prob !== null ? entry.top1Prob.toFixed(2) : '-';
   const top2 = entry.top2Prob !== null ? entry.top2Prob.toFixed(2) : '-';
@@ -47,6 +66,8 @@ export const DebugPanel = ({
   lastResult,
   clickTimeAccuracy,
   alarmMetrics,
+  alarmState,
+  alarmStats,
   trainingStats,
   clickMetrics,
   debugCandidatesEnabled,
@@ -105,6 +126,16 @@ export const DebugPanel = ({
         ) : null}
 
         {isDev ? (
+          <Stack gap={2}>
+            <Text size="xs">{formatAlarmState(alarmState)}</Text>
+            <Text size="xs">
+              alarms fired {alarmStats.fired} | resolved TP {alarmStats.resolvedTP} | FP click{' '}
+              {alarmStats.resolvedFPClick} | FP expired {alarmStats.resolvedFPExpired}
+            </Text>
+          </Stack>
+        ) : null}
+
+        {isDev ? (
           <Group gap="xs">
             <Switch
               size="sm"
@@ -117,6 +148,9 @@ export const DebugPanel = ({
 
         {isDev && debugCandidatesEnabled ? (
           <Stack gap={4}>
+            <Text size="xs" style={{ fontFamily: 'monospace' }}>
+              {formatAlarmDebug(alarmState)}
+            </Text>
             {candidateDebugLogs.length ? (
               candidateDebugLogs
                 .slice()

@@ -4,7 +4,8 @@ import { saveSession } from '../model/storage';
 import {
   ALARM_COOLDOWN_MS,
   ALARM_HORIZON_MS,
-  ALARM_MIN_LEAD_MS,
+  ALARM_MARGIN,
+  ALARM_STABILITY_TICKS,
   ALARM_THRESHOLD,
   CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
@@ -15,13 +16,17 @@ import {
   PREDICTION_INTERVAL_MS,
   SAMPLE_WINDOW_MS,
 } from '../model/constants';
+import {
+  AlarmPolicy,
+  type AlarmStateSnapshot,
+  type AlarmStats,
+} from '../model/alarmPolicy';
 import { buildFeaturePack, buildTrainingSample } from '../model/samples';
 import { generateTask } from '../model/tasks';
 import { useBehaviorTracker } from './useBehaviorTracker';
 import { usePredictionModel } from './usePredictionModel';
 import { useTargetsLayout } from './useTargetsLayout';
 import type {
-  AlarmEvent,
   AlarmMetrics,
   CandidateTrainingSample,
   CandidateDebugLog,
@@ -53,47 +58,6 @@ const toCandidateSamples = (
       return { ...sample, labelIndex };
     })
     .filter(Boolean) as CandidateTrainingSample[];
-
-const matchAlarmToClick = (
-  alarms: AlarmEvent[],
-  tClick: number,
-  actualTargetId: string,
-): AlarmEvent | null => {
-  const candidates = alarms.filter(
-    (alarm) =>
-      alarm.predictedTargetId === actualTargetId &&
-      tClick >= alarm.tAlarm + ALARM_MIN_LEAD_MS &&
-      tClick <= alarm.tAlarm + ALARM_HORIZON_MS,
-  );
-  if (!candidates.length) return null;
-  return candidates.reduce((latest, alarm) =>
-    !latest || alarm.tAlarm > latest.tAlarm ? alarm : latest,
-  );
-};
-
-const pruneExpiredAlarms = (
-  alarms: AlarmEvent[],
-  now: number,
-  horizonMs: number,
-): { active: AlarmEvent[]; expired: AlarmEvent[] } => {
-  const active: AlarmEvent[] = [];
-  const expired: AlarmEvent[] = [];
-  alarms.forEach((alarm) => {
-    if (now > alarm.tAlarm + horizonMs) {
-      expired.push(alarm);
-    } else {
-      active.push(alarm);
-    }
-  });
-  return { active, expired };
-};
-
-const toFpOutcome = (alarm: AlarmEvent): Phase2Result => ({
-  type: 'FP',
-  tAlarm: alarm.tAlarm,
-  predictedTargetId: alarm.predictedTargetId,
-  confidence: alarm.confidence,
-});
 
 const computeAlarmMetrics = (outcomes: Phase2Result[]): AlarmMetrics => {
   const tp = outcomes.filter((item) => item.type === 'TP').length;
@@ -139,6 +103,17 @@ export const useDecisionExperiment = () => {
     trainingStats,
     resetTrainingHistory,
   } = usePredictionModel();
+  const alarmPolicy = useMemo(
+    () =>
+      new AlarmPolicy({
+        threshold: ALARM_THRESHOLD,
+        margin: ALARM_MARGIN,
+        stabilityTicks: ALARM_STABILITY_TICKS,
+        horizonMs: ALARM_HORIZON_MS,
+        cooldownMs: ALARM_COOLDOWN_MS,
+      }),
+    [],
+  );
 
   const createEmptyPredictionState = useCallback<() => PredictionState>(
     () => ({
@@ -157,6 +132,10 @@ export const useDecisionExperiment = () => {
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
   const [phase2Results, setPhase2Results] = useState<Phase2Result[]>([]);
   const [clickOutcomes, setClickOutcomes] = useState<ClickOutcome[]>([]);
+  const [alarmState, setAlarmState] = useState<AlarmStateSnapshot>(() =>
+    alarmPolicy.getState(),
+  );
+  const [alarmStats, setAlarmStats] = useState<AlarmStats>(() => alarmPolicy.getStats());
   const [debugCandidatesEnabled, setDebugCandidatesEnabled] = useState(false);
   const [candidateDebugLogs, setCandidateDebugLogs] = useState<CandidateDebugLog[]>([]);
   const [lastPrediction, setLastPrediction] = useState<PredictionState>(createEmptyPredictionState);
@@ -176,11 +155,15 @@ export const useDecisionExperiment = () => {
   } | null>(null);
 
   const lastPredictionRef = useRef<PredictionState>(createEmptyPredictionState());
-  const pendingAlarmsRef = useRef<AlarmEvent[]>([]);
-  const alarmCooldownUntilRef = useRef(0);
   const outcomesRef = useRef<Phase2Result[]>([]);
   const clickOutcomesRef = useRef<ClickOutcome[]>([]);
   const isDev = process.env.NODE_ENV !== 'production';
+
+  const resetAlarmPolicy = useCallback(() => {
+    alarmPolicy.reset();
+    setAlarmState(alarmPolicy.getState());
+    setAlarmStats(alarmPolicy.getStats());
+  }, [alarmPolicy]);
 
   const setPredictionState = useCallback((next: PredictionState) => {
     lastPredictionRef.current = next;
@@ -251,24 +234,25 @@ export const useDecisionExperiment = () => {
   const finalizeOutcomes = useCallback(
     (forceExpire = false, baseOutcomes?: Phase2Result[]) => {
       const now = Date.now();
-      const { active, expired } = pruneExpiredAlarms(
-        pendingAlarmsRef.current,
-        now,
-        ALARM_HORIZON_MS,
-      );
-      const toFlush = forceExpire ? [...expired, ...active] : expired;
-      pendingAlarmsRef.current = forceExpire ? [] : active;
-      if (!toFlush.length) {
+      const expiredAlarm = alarmPolicy.flush(now, forceExpire);
+      setAlarmState(alarmPolicy.getState(now));
+      setAlarmStats(alarmPolicy.getStats());
+      if (!expiredAlarm) {
         return baseOutcomes ? setOutcomes(baseOutcomes) : outcomesRef.current;
       }
       const seed = baseOutcomes ?? outcomesRef.current;
-      const flushed = toFlush.reduce<Phase2Result[]>(
-        (acc, alarm) => [...acc, toFpOutcome(alarm)],
-        seed,
-      );
+      const flushed = [
+        ...seed,
+        {
+          type: 'FP',
+          tAlarm: expiredAlarm.firedAt,
+          predictedTargetId: expiredAlarm.targetId,
+          confidence: expiredAlarm.confidence,
+        } as Phase2Result,
+      ];
       return setOutcomes(flushed);
     },
-    [setOutcomes],
+    [alarmPolicy, setOutcomes],
   );
 
   const setMode = useCallback(
@@ -299,46 +283,60 @@ export const useDecisionExperiment = () => {
 
     const id = window.setInterval(() => {
       const now = Date.now();
-      const { active, expired } = pruneExpiredAlarms(
-        pendingAlarmsRef.current,
-        now,
-        ALARM_HORIZON_MS,
-      );
-      pendingAlarmsRef.current = active;
-      expired.forEach((alarm) => pushOutcome(toFpOutcome(alarm)));
-
       const events = behaviorTracker
         .getRecentEvents(SAMPLE_WINDOW_MS)
         .filter((event) => event.type === 'move'); // ignore click events to keep look-ahead clean
+      let predictedTargetId: string | null = null;
+      let confidence: number | null = null;
+      let margin: number | null = null;
+      let candidateTargetIds: string[] = [];
+
       const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
       if (!featurePack) {
         setPredictionState(createEmptyPredictionState());
-        return;
+      } else {
+        const probabilities = predict(featurePack.features);
+        if (!probabilities || probabilities.length !== candidateCount) {
+          setPredictionState(createEmptyPredictionState());
+        } else {
+          candidateTargetIds = featurePack.candidateTargetIds;
+          let top1Idx = -1;
+          let top2Idx = -1;
+          let top1Val = -Infinity;
+          let top2Val = -Infinity;
+          probabilities.forEach((value, idx) => {
+            if (value > top1Val) {
+              top2Val = top1Val;
+              top2Idx = top1Idx;
+              top1Val = value;
+              top1Idx = idx;
+            } else if (value > top2Val) {
+              top2Val = value;
+              top2Idx = idx;
+            }
+          });
+          predictedTargetId = top1Idx >= 0 ? candidateTargetIds[top1Idx] ?? null : null;
+          confidence = top1Idx >= 0 ? probabilities[top1Idx] ?? null : null;
+          margin = top2Idx >= 0 ? top1Val - top2Val : null;
+          setPredictionState({ predictedTargetId, confidence, candidateTargetIds });
+        }
       }
-      const probabilities = predict(featurePack.features);
-      if (!probabilities || probabilities.length !== candidateCount) return;
 
-      const { candidateTargetIds } = featurePack;
-      const topIndex = probabilities.indexOf(Math.max(...probabilities));
-      const predictedTargetId = candidateTargetIds[topIndex] ?? null;
-      const confidence = probabilities[topIndex] ?? null;
-      setPredictionState({ predictedTargetId, confidence, candidateTargetIds });
-
-      if (
-        predictedTargetId &&
-        confidence !== null &&
-        confidence >= ALARM_THRESHOLD &&
-        now >= alarmCooldownUntilRef.current
-      ) {
-        const alarm: AlarmEvent = {
-          id: `${now}-${Math.random().toString(16).slice(2)}`,
-          tAlarm: now,
-          predictedTargetId,
-          candidateTargetIds,
-          confidence,
-        };
-        pendingAlarmsRef.current = [...pendingAlarmsRef.current, alarm];
-        alarmCooldownUntilRef.current = now + ALARM_COOLDOWN_MS;
+      const tickResult = alarmPolicy.updateTick({
+        targetId: predictedTargetId,
+        confidence,
+        margin,
+        t: now,
+      });
+      setAlarmState(tickResult.state);
+      setAlarmStats(tickResult.stats);
+      if (tickResult.expiredAlarm) {
+        pushOutcome({
+          type: 'FP',
+          tAlarm: tickResult.expiredAlarm.firedAt,
+          predictedTargetId: tickResult.expiredAlarm.targetId,
+          confidence: tickResult.expiredAlarm.confidence,
+        });
       }
     }, PREDICTION_INTERVAL_MS);
 
@@ -353,6 +351,9 @@ export const useDecisionExperiment = () => {
     phase,
     createEmptyPredictionState,
     setPredictionState,
+    alarmPolicy,
+    setAlarmState,
+    setAlarmStats,
     pushOutcome,
   ]);
 
@@ -386,19 +387,26 @@ export const useDecisionExperiment = () => {
         setTrainingSamples([]);
       }
       outcomesRef.current = [];
-      pendingAlarmsRef.current = [];
-      alarmCooldownUntilRef.current = 0;
       setPredictionState(createEmptyPredictionState());
       setClickOutcomes([]);
       clickOutcomesRef.current = [];
       setCandidateDebugLogs([]);
+      resetAlarmPolicy();
       setSessionStartedAt((prev) => (resetSamples ? Date.now() : prev ?? Date.now()));
       setSummary(null);
       setLastAnswerCorrect(null);
       setCurrentTask(mode === 'task' ? generateTask(targets) : null);
       behaviorTracker.clear();
     },
-    [behaviorTracker, createEmptyPredictionState, mode, phase, setPredictionState, targets],
+    [
+      behaviorTracker,
+      createEmptyPredictionState,
+      mode,
+      phase,
+      resetAlarmPolicy,
+      setPredictionState,
+      targets,
+    ],
   );
 
   const addTrainingRound = useCallback(() => {
@@ -409,9 +417,7 @@ export const useDecisionExperiment = () => {
   const resetExperiment = useCallback(async () => {
     behaviorTracker.stop();
     behaviorTracker.clear();
-    pendingAlarmsRef.current = [];
     outcomesRef.current = [];
-    alarmCooldownUntilRef.current = 0;
     setPhase('idle');
     setTrialIndex(0);
     setTrainingSamples([]);
@@ -422,6 +428,7 @@ export const useDecisionExperiment = () => {
     setClickOutcomes([]);
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
+    resetAlarmPolicy();
     resetTrainingHistory();
     setCurrentTask(mode === 'task' ? generateTask(targets) : null);
     setSummary(null);
@@ -432,6 +439,7 @@ export const useDecisionExperiment = () => {
     behaviorTracker,
     createEmptyPredictionState,
     mode,
+    resetAlarmPolicy,
     resetModel,
     resetTrainingHistory,
     setPredictionState,
@@ -496,8 +504,6 @@ export const useDecisionExperiment = () => {
     setCurrentRunId(runId);
     setPhase2Results([]);
     outcomesRef.current = [];
-    pendingAlarmsRef.current = [];
-    alarmCooldownUntilRef.current = 0;
     setPhase2Runs((runs) => [
       ...runs,
       {
@@ -512,6 +518,7 @@ export const useDecisionExperiment = () => {
     setClickOutcomes([]);
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
+    resetAlarmPolicy();
     setLastAnswerCorrect(null);
     setCurrentTask(mode === 'task' ? generateTask(targets) : null);
     setSummary(null);
@@ -522,6 +529,7 @@ export const useDecisionExperiment = () => {
     currentRunId,
     mode,
     modelState.status,
+    resetAlarmPolicy,
     setPredictionState,
     targets,
   ]);
@@ -632,50 +640,39 @@ export const useDecisionExperiment = () => {
           }
         }
 
-        const pruned = pruneExpiredAlarms(pendingAlarmsRef.current, tClick, ALARM_HORIZON_MS);
-        let activeAlarms = pruned.active;
-
-        const matchedAlarm = matchAlarmToClick(activeAlarms, tClick, targetId);
-        if (matchedAlarm) {
-          activeAlarms = activeAlarms.filter((alarm) => alarm.id !== matchedAlarm.id);
-        }
-        pendingAlarmsRef.current = activeAlarms;
-
-        let nextOutcomes = outcomesRef.current;
-        if (pruned.expired.length) {
-          nextOutcomes = [
-            ...nextOutcomes,
-            ...pruned.expired.map((alarm) => toFpOutcome(alarm)),
-          ];
-        }
-
+        const alarmClick = alarmPolicy.onClick(targetId, tClick);
+        setAlarmState(alarmClick.state);
+        setAlarmStats(alarmClick.stats);
         let leadMs: number | null = null;
-        if (matchedAlarm) {
-          leadMs = tClick - matchedAlarm.tAlarm;
-          nextOutcomes = [
-            ...nextOutcomes,
-            {
+        const alarmOutcomes = alarmClick.outcomes.map((outcome) => {
+          if (outcome.type === 'TP') {
+            leadMs = outcome.leadTimeMs;
+            return {
               type: 'TP',
-              tAlarm: matchedAlarm.tAlarm,
+              tAlarm: outcome.alarm.firedAt,
               tClick,
               actualTargetId: targetId,
-              predictedTargetId: matchedAlarm.predictedTargetId,
-              confidence: matchedAlarm.confidence,
-              leadTimeMs: leadMs ?? undefined,
-            },
-          ];
-        } else {
-          nextOutcomes = [
-            ...nextOutcomes,
-            {
-              type: 'FN',
-              tClick,
-              actualTargetId: targetId,
-            },
-          ];
-        }
-
-        const updatedOutcomes = setOutcomes(nextOutcomes);
+              predictedTargetId: outcome.alarm.targetId,
+              confidence: outcome.alarm.confidence,
+              leadTimeMs: outcome.leadTimeMs,
+            } as Phase2Result;
+          }
+          if (outcome.type === 'FP') {
+            return {
+              type: 'FP',
+              tAlarm: outcome.alarm.firedAt,
+              tClick: outcome.tClick,
+              predictedTargetId: outcome.alarm.targetId,
+              confidence: outcome.alarm.confidence,
+            } as Phase2Result;
+          }
+          return {
+            type: 'FN',
+            tClick,
+            actualTargetId: targetId,
+          } as Phase2Result;
+        });
+        const updatedOutcomes = setOutcomes([...outcomesRef.current, ...alarmOutcomes]);
 
         const clickOutcome: ClickOutcome = {
           t: tClick,
@@ -723,6 +720,9 @@ export const useDecisionExperiment = () => {
       phase,
       mode,
       currentTask,
+      alarmPolicy,
+      setAlarmState,
+      setAlarmStats,
       predict,
       pushCandidateDebugLog,
       pushClickOutcome,
@@ -797,16 +797,16 @@ export const useDecisionExperiment = () => {
   const clearDiagnostics = useCallback(() => {
     if (phase === 'phase2' || phase === 'training') return;
     outcomesRef.current = [];
-    pendingAlarmsRef.current = [];
     setPhase2Results([]);
     setPhase2Runs([]);
     setClickOutcomes([]);
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
+    resetAlarmPolicy();
     resetTrainingHistory();
     setSummary(null);
     setPredictionState(createEmptyPredictionState());
-  }, [createEmptyPredictionState, phase, resetTrainingHistory, setPredictionState]);
+  }, [createEmptyPredictionState, phase, resetAlarmPolicy, resetTrainingHistory, setPredictionState]);
 
   return {
     targets,
@@ -820,6 +820,8 @@ export const useDecisionExperiment = () => {
     lastResult,
     clickTimeAccuracy,
     alarmMetrics,
+    alarmState,
+    alarmStats,
     summary,
     phase2Runs,
     phase2Results,

@@ -49,6 +49,8 @@ export const DecisionGamePanel = () => {
     lastResult,
     clickTimeAccuracy,
     alarmMetrics,
+    alarmState,
+    alarmStats,
     summary,
     phase2Runs,
     runCount,
@@ -206,6 +208,8 @@ export const DecisionGamePanel = () => {
         lastResult={lastResult}
         clickTimeAccuracy={clickTimeAccuracy}
         alarmMetrics={alarmMetrics}
+        alarmState={alarmState}
+        alarmStats={alarmStats}
         trainingStats={trainingStats}
         clickMetrics={clickMetrics}
         debugCandidatesEnabled={debugCandidatesEnabled}
