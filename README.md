@@ -1,73 +1,109 @@
-# React + TypeScript + Vite
+# SmartFront Monorepo
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Monorepo with a demo app and two local libraries:
 
-Currently, two official plugins are available:
+- `@diplom/predictor-core`: pure TypeScript predictor logic (no React/DOM/browser APIs)
+- `@diplom/predictor-react`: React wrappers/hooks over core
+- `@diplom/demo`: current UI/demo stand
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Structure
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```text
+apps/
+  demo/
+packages/
+  predictor-core/
+  predictor-react/
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Install
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+```bash
+npm install
+```
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
+## Run demo (with package watch builds)
+
+```bash
+npm run dev
+```
+
+## Build all
+
+```bash
+npm run build
+```
+
+## Library usage
+
+### `usePredictor` example
+
+```tsx
+import { usePredictor, useTargetsLayout } from '@diplom/predictor-react';
+
+export function PredictorClient() {
+  const { getLayout, registerTargetRef } = useTargetsLayout();
+
+  const predictor = usePredictor({
+    candidateCount: 10,
+    getLayout,
+  });
+
+  return (
+    <button ref={registerTargetRef('A')} onClick={() => predictor.handleChoice('A')}>
+      Click A
+    </button>
+  );
+}
+```
+
+### Manual event adapter example
+
+```ts
+import type { EventSourceAdapter } from '@diplom/predictor-react';
+
+export const customAdapter: EventSourceAdapter = {
+  start(listeners) {
+    const onMove = (event: MouseEvent) =>
+      listeners.onMove({ clientX: event.clientX, clientY: event.clientY });
+    const onClick = (event: MouseEvent) =>
+      listeners.onClick({ clientX: event.clientX, clientY: event.clientY });
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('click', onClick);
+
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('click', onClick);
+    };
   },
-])
+  getViewportSize() {
+    return { width: window.innerWidth || 1, height: window.innerHeight || 1 };
+  },
+  now() {
+    return performance.now();
+  },
+};
+```
+
+## Pack and test install (`npm pack`)
+
+Build first:
+
+```bash
+npm run build:libs
+```
+
+Pack each library:
+
+```bash
+npm run pack:core
+npm run pack:react
+```
+
+Install `.tgz` files in another project:
+
+```bash
+npm i ../SmartFront/diplom-predictor-core-0.1.0.tgz
+npm i ../SmartFront/diplom-predictor-react-0.1.0.tgz
 ```

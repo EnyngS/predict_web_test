@@ -1,7 +1,8 @@
 {
   "files": [],
   "references": [
-    { "path": "./tsconfig.app.json" },
-    { "path": "./tsconfig.node.json" }
+    { "path": "./packages/predictor-core" },
+    { "path": "./packages/predictor-react" },
+    { "path": "./apps/demo" }
   ]
 }

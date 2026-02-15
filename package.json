@@ -1,39 +1,21 @@
 {
-  "name": "smartfront",
+  "name": "smartfront-workspace",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "eslint .",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@mantine/core": "^8.3.10",
-    "@mantine/hooks": "^8.3.10",
-    "@mantine/notifications": "^8.3.10",
-    "@reduxjs/toolkit": "^2.11.2",
-    "@tabler/icons-react": "^3.36.0",
-    "@tensorflow/tfjs": "^4.22.0",
-    "dexie": "^4.0.8",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "react-redux": "^9.2.0",
-    "react-router-dom": "^7.11.0"
+    "dev": "npm run build:libs && concurrently -n core,react,demo -c cyan,magenta,green \"npm run dev -w @diplom/predictor-core\" \"npm run dev -w @diplom/predictor-react\" \"npm run dev -w @diplom/demo\"",
+    "build:libs": "npm run build -w @diplom/predictor-core && npm run build -w @diplom/predictor-react",
+    "build": "npm run build:libs && npm run build -w @diplom/demo",
+    "test": "npm run test --workspaces --if-present",
+    "pack:core": "npm pack -w @diplom/predictor-core",
+    "pack:react": "npm pack -w @diplom/predictor-react"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.1",
-    "@types/node": "^24.10.4",
-    "@types/react": "^19.2.5",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.1.1",
-    "eslint": "^9.39.1",
-    "eslint-plugin-react-hooks": "^7.0.1",
-    "eslint-plugin-react-refresh": "^0.4.24",
-    "globals": "^16.5.0",
-    "typescript": "~5.9.3",
-    "typescript-eslint": "^8.46.4",
-    "vite": "^7.2.4"
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
   }
 }

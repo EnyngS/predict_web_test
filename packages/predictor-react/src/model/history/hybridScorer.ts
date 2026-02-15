@@ -1,0 +1,1 @@
+export { applyHistoryBonus } from '@diplom/predictor-core';
