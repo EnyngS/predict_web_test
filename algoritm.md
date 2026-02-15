@@ -172,3 +172,52 @@
 Итого: лог показывает "сырой" порядок кандидатов и статистику вероятностей,
 поэтому визуально может казаться, что "не сходится" с label, хотя это ожидаемо.
 
+## 5) История кликов (HistoryPrior)
+
+### 5.1 Где хранится и формат
+- **Хранилище:** `localStorage`, ключ `decision-game-history`.
+- **Контекст:** `pageKey = 'decision-game'` (пер-страничный слот, пока константа).
+- **Схема данных (version: 1):**
+  - `updatedAt`: timestamp последнего обновления.
+  - `pages[pageKey]`:
+    - `clicks[targetId]`: счетчик популярности.
+    - `transitions[fromId][toId]`: переходы Markov-1.
+    - `lastTargetId`: последний клик на странице.
+- **Приватность:** сохраняются только агрегированные счетчики, без сырых событий/координат.
+
+### 5.2 Online-обновление после каждого клика
+- На каждом клике вызывается `recordClick(targetId)`.
+- Экспоненциальное затухание (decay = `0.985` по умолчанию):
+  - `clicks[id] = clicks[id] * decay + 1`
+  - `transitions[prev][id] = transitions[prev][id] * decay + 1` (если есть `prev`)
+- Обновляется `lastTargetId = targetId`.
+- Сохранение в `localStorage` с debounce `~1000ms`.
+- Ограничение размера: храним только top-N (`maxTargets = 50`) по `clicks`,
+  лишние `clicks`/`transitions` удаляются, `lastTargetId` сбрасывается при необходимости.
+
+### 5.3 Как считается prior-скор
+Для набора `candidateIds`:
+- **Popularity:** `pop[id] = clicks[id]`.
+- **Transition:** если есть `lastTargetId`, `trans[id] = transitions[lastTargetId][id]`, иначе 0.
+- **Нормализация:**
+  - `popNorm = pop / (maxPop + 1)` (сглаживание `+1` в знаменателе)
+  - `transNorm = trans / maxTrans` (если `maxTrans = 0`, то 0)
+- **Итог:** `prior = 0.6 * transNorm + 0.4 * popNorm`, clamp в `[0..1]`.
+- В дебаге показывается top-3 кандидатов по prior.
+
+### 5.4 Когда используется (гибрид с базовой эвристикой)
+- **Тик предсказаний (alarm/prefetch):** после получения `predictedTargetId` и `confidence`
+  строится `historyScores` и применяется гибрид.
+- **Click-time prediction (метрики):** аналогично, для `predictedAtClick`.
+- **Правила (минимально-инвазивно):**
+  1) Если `basePredictedId == null` -> берется top по history (если score > 0), `confidence = historyTopScore`.
+  2) Если `baseConfidence >= 0.3` -> история не влияет, возвращается базовое предсказание.
+  3) Иначе (слабая уверенность):
+     - если `historyTop` сильнее history-скора базового выбора, переключаемся на `historyTop`;
+     - `confidence = clamp(baseConfidence + 0.5 * historyTopScore)`.
+- При выключенной истории ничего не меняется.
+
+### 5.5 Диагностика и управление
+- В DebugPanel выводятся: `history on/off`, `historyTop`, `lastClick`, доля `historyOverrides`.
+- Тумблер: **History prior**.
+- Сброс: очистить `localStorage['decision-game-history']` или вызвать `HistoryPrior.reset()`.

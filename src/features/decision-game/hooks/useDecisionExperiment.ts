@@ -16,6 +16,8 @@ import {
   type AlarmStateSnapshot,
   type AlarmStats,
 } from '../model/alarmPolicy';
+import { applyHistoryBonus } from '../model/history/hybridScorer';
+import { HistoryPrior } from '../model/history/historyPrior';
 import { buildFeaturePack, buildTrainingSample } from '../model/samples';
 import { generateTask } from '../model/tasks';
 import { useBehaviorTracker } from './useBehaviorTracker';
@@ -36,6 +38,14 @@ import type {
   TrainingSample,
 } from '../model/types';
 import type { ClickOutcome, RunMetrics } from '../../../shared/lib/metrics/types';
+
+const HISTORY_STORAGE_KEY = 'decision-game-history';
+const HISTORY_PAGE_KEY = 'decision-game';
+const HISTORY_DECAY = 0.985;
+const HISTORY_MAX_TARGETS = 50;
+const HISTORY_WEAK_CONFIDENCE_THRESHOLD = 0.3;
+const HISTORY_BONUS_WEIGHT = 0.5;
+const HISTORY_SAVE_DEBOUNCE_MS = 1000;
 const DEFAULT_TARGETS: Target[] = 'ABCDEFGHIJ'.split('').map((id) => ({
   id,
   title: `Вариант ${id}`,
@@ -97,6 +107,14 @@ export const useDecisionExperiment = () => {
     resetTrainingHistory,
   } = usePredictionModel();
   const alarmPolicy = useMemo(() => new AlarmPolicy(), []);
+  const historyPrior = useMemo(
+    () =>
+      new HistoryPrior(HISTORY_STORAGE_KEY, HISTORY_PAGE_KEY, {
+        decay: HISTORY_DECAY,
+        maxTargets: HISTORY_MAX_TARGETS,
+      }),
+    [],
+  );
 
   const createEmptyPredictionState = useCallback<() => PredictionState>(
     () => ({
@@ -122,6 +140,10 @@ export const useDecisionExperiment = () => {
   const [debugCandidatesEnabled, setDebugCandidatesEnabled] = useState(false);
   const [candidateDebugLogs, setCandidateDebugLogs] = useState<CandidateDebugLog[]>([]);
   const [lastPrediction, setLastPrediction] = useState<PredictionState>(createEmptyPredictionState);
+  const [historyEnabled, setHistoryEnabled] = useState(true);
+  const [historyTop, setHistoryTop] = useState<{ id: string; score: number } | null>(null);
+  const [historyLastClickId, setHistoryLastClickId] = useState<string | null>(null);
+  const [historyStats, setHistoryStats] = useState({ overrides: 0, totalTicks: 0 });
   const taskSequenceRef = useRef(0);
   const [currentTask, setCurrentTask] = useState<TrialTask | null>(() => {
     const task = generateTask(DEFAULT_TARGETS, taskSequenceRef.current);
@@ -144,6 +166,8 @@ export const useDecisionExperiment = () => {
   const runSequenceRef = useRef(0);
   const outcomesRef = useRef<Phase2Result[]>([]);
   const clickOutcomesRef = useRef<ClickOutcome[]>([]);
+  const historyStatsRef = useRef({ overrides: 0, totalTicks: 0 });
+  const historySaveTimerRef = useRef<number | null>(null);
   const isDev = process.env.NODE_ENV !== 'production';
 
   const nextTask = useCallback(() => {
@@ -166,6 +190,30 @@ export const useDecisionExperiment = () => {
     lastPredictionRef.current = next;
     setLastPrediction(next);
   }, []);
+
+  const resetHistoryStats = useCallback(() => {
+    historyStatsRef.current = { overrides: 0, totalTicks: 0 };
+    setHistoryStats(historyStatsRef.current);
+  }, []);
+
+  const scheduleHistorySave = useCallback(() => {
+    if (historySaveTimerRef.current) {
+      window.clearTimeout(historySaveTimerRef.current);
+    }
+    historySaveTimerRef.current = window.setTimeout(() => {
+      historyPrior.save();
+      historySaveTimerRef.current = null;
+    }, HISTORY_SAVE_DEBOUNCE_MS);
+  }, [historyPrior]);
+
+  const recordHistoryClick = useCallback(
+    (targetId: string) => {
+      historyPrior.recordClick(targetId);
+      setHistoryLastClickId(targetId);
+      scheduleHistorySave();
+    },
+    [historyPrior, scheduleHistorySave],
+  );
 
   const setOutcomes = useCallback(
     (nextOutcomes: Phase2Result[]) => {
@@ -263,6 +311,11 @@ export const useDecisionExperiment = () => {
   }, [load]);
 
   useEffect(() => {
+    historyPrior.load();
+    setHistoryLastClickId(historyPrior.getLastTargetId());
+  }, [historyPrior]);
+
+  useEffect(() => {
     if (phase === 'phase1' || phase === 'phase2') {
       behaviorTracker.start();
       return () => behaviorTracker.stop();
@@ -286,10 +339,12 @@ export const useDecisionExperiment = () => {
       const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
       if (!featurePack) {
         setPredictionState(createEmptyPredictionState());
+        setHistoryTop(null);
       } else {
         const probabilities = predict(featurePack.features);
         if (!probabilities || probabilities.length !== candidateCount) {
           setPredictionState(createEmptyPredictionState());
+          setHistoryTop(null);
         } else {
           candidateTargetIds = featurePack.candidateTargetIds;
           let top1Idx = -1;
@@ -300,8 +355,51 @@ export const useDecisionExperiment = () => {
               top1Idx = idx;
             }
           });
-          predictedTargetId = top1Idx >= 0 ? candidateTargetIds[top1Idx] ?? null : null;
-          confidence = top1Idx >= 0 ? probabilities[top1Idx] ?? null : null;
+          const basePredictedId =
+            top1Idx >= 0 ? candidateTargetIds[top1Idx] ?? null : null;
+          const baseConfidence = top1Idx >= 0 ? probabilities[top1Idx] ?? null : null;
+          predictedTargetId = basePredictedId;
+          confidence = baseConfidence;
+
+          const historyResult = historyPrior.getScores(candidateTargetIds);
+          const historyTopEntry = historyResult.debug.top[0];
+          setHistoryTop(
+            historyTopEntry && historyTopEntry.s > 0
+              ? { id: historyTopEntry.id, score: historyTopEntry.s }
+              : null,
+          );
+
+          let historyOverride = false;
+          if (historyEnabled) {
+            const hybrid = applyHistoryBonus({
+              basePredictedId,
+              baseConfidence,
+              candidateIds: candidateTargetIds,
+              historyScores: historyResult.scores,
+              options: {
+                weakConfidenceThreshold: HISTORY_WEAK_CONFIDENCE_THRESHOLD,
+                bonusWeight: HISTORY_BONUS_WEIGHT,
+              },
+            });
+            predictedTargetId = hybrid.predictedId;
+            confidence = hybrid.confidence;
+            historyOverride = Boolean(
+              basePredictedId &&
+                hybrid.predictedId &&
+                hybrid.predictedId !== basePredictedId,
+            );
+          }
+
+          if (historyEnabled) {
+            const nextTotal = historyStatsRef.current.totalTicks + 1;
+            const nextOverrides =
+              historyStatsRef.current.overrides + (historyOverride ? 1 : 0);
+            historyStatsRef.current = {
+              totalTicks: nextTotal,
+              overrides: nextOverrides,
+            };
+            setHistoryStats(historyStatsRef.current);
+          }
           setPredictionState({ predictedTargetId, confidence, candidateTargetIds });
         }
       }
@@ -329,6 +427,8 @@ export const useDecisionExperiment = () => {
     alarmPolicy,
     setAlarmState,
     setAlarmStats,
+    historyPrior,
+    historyEnabled,
   ]);
 
   useEffect(() => {
@@ -407,6 +507,7 @@ export const useDecisionExperiment = () => {
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
     resetAlarmPolicy();
+    resetHistoryStats();
     resetTrainingHistory();
     resetTaskSequence();
     setCurrentTask(mode === 'task' ? nextTask() : null);
@@ -420,6 +521,7 @@ export const useDecisionExperiment = () => {
     mode,
     nextTask,
     resetAlarmPolicy,
+    resetHistoryStats,
     resetModel,
     resetTaskSequence,
     resetTrainingHistory,
@@ -500,6 +602,7 @@ export const useDecisionExperiment = () => {
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
     resetAlarmPolicy();
+    resetHistoryStats();
     setLastAnswerCorrect(null);
     setCurrentTask(mode === 'task' ? nextTask() : null);
     setSummary(null);
@@ -512,6 +615,7 @@ export const useDecisionExperiment = () => {
     modelState.status,
     nextTask,
     resetAlarmPolicy,
+    resetHistoryStats,
     setPredictionState,
   ]);
 
@@ -568,6 +672,7 @@ export const useDecisionExperiment = () => {
           }
           return next;
         });
+        recordHistoryClick(targetId);
         return;
       }
 
@@ -583,6 +688,9 @@ export const useDecisionExperiment = () => {
         const candidateTargetIds = featurePack?.candidateTargetIds ?? [];
         const labelIndex = candidateTargetIds.indexOf(targetId);
         const labelInCandidates = labelIndex !== -1;
+        const historyResult = candidateTargetIds.length
+          ? historyPrior.getScores(candidateTargetIds)
+          : null;
 
         let predictedAtClick: string | null = null;
         let confidenceAtClick: number | null = null;
@@ -590,6 +698,8 @@ export const useDecisionExperiment = () => {
         let top2Prob: number | null = null;
         let margin: number | null = null;
         let top1TargetId: string | undefined;
+        let basePredictedAtClick: string | null = null;
+        let baseConfidenceAtClick: number | null = null;
 
         if (probabilities && probabilities.length === candidateCount) {
           let firstIdx = -1;
@@ -608,9 +718,11 @@ export const useDecisionExperiment = () => {
             }
           });
           if (firstIdx >= 0) {
-            predictedAtClick = candidateTargetIds[firstIdx] ?? null;
-            confidenceAtClick = probabilities[firstIdx] ?? null;
-            top1Prob = probabilities[firstIdx] ?? null;
+            basePredictedAtClick = candidateTargetIds[firstIdx] ?? null;
+            baseConfidenceAtClick = probabilities[firstIdx] ?? null;
+            predictedAtClick = basePredictedAtClick;
+            confidenceAtClick = baseConfidenceAtClick;
+            top1Prob = baseConfidenceAtClick;
             top1TargetId = candidateTargetIds[firstIdx];
           }
           if (secondIdx >= 0) {
@@ -619,6 +731,21 @@ export const useDecisionExperiment = () => {
           if (top1Prob !== null && top2Prob !== null) {
             margin = top1Prob - top2Prob;
           }
+        }
+
+        if (historyEnabled && historyResult) {
+          const hybrid = applyHistoryBonus({
+            basePredictedId: basePredictedAtClick,
+            baseConfidence: baseConfidenceAtClick,
+            candidateIds: candidateTargetIds,
+            historyScores: historyResult.scores,
+            options: {
+              weakConfidenceThreshold: HISTORY_WEAK_CONFIDENCE_THRESHOLD,
+              bonusWeight: HISTORY_BONUS_WEIGHT,
+            },
+          });
+          predictedAtClick = hybrid.predictedId;
+          confidenceAtClick = hybrid.confidence;
         }
 
         const alarmClick = alarmPolicy.onClick(targetId, tClick);
@@ -677,6 +804,7 @@ export const useDecisionExperiment = () => {
           top2Prob,
           margin,
         });
+        recordHistoryClick(targetId);
 
         setTrialIndex((prev) => {
           const next = prev + 1;
@@ -711,6 +839,9 @@ export const useDecisionExperiment = () => {
       nextTask,
       setOutcomes,
       trainingSamples,
+      historyPrior,
+      historyEnabled,
+      recordHistoryClick,
     ],
   );
 
@@ -785,10 +916,18 @@ export const useDecisionExperiment = () => {
     clickOutcomesRef.current = [];
     setCandidateDebugLogs([]);
     resetAlarmPolicy();
+    resetHistoryStats();
     resetTrainingHistory();
     setSummary(null);
     setPredictionState(createEmptyPredictionState());
-  }, [createEmptyPredictionState, phase, resetAlarmPolicy, resetTrainingHistory, setPredictionState]);
+  }, [
+    createEmptyPredictionState,
+    phase,
+    resetAlarmPolicy,
+    resetHistoryStats,
+    resetTrainingHistory,
+    setPredictionState,
+  ]);
 
   return {
     targets,
@@ -818,6 +957,12 @@ export const useDecisionExperiment = () => {
     debugCandidatesEnabled,
     setDebugCandidatesEnabled,
     candidateDebugLogs,
+    historyEnabled,
+    setHistoryEnabled,
+    historyTop,
+    historyLastClickId,
+    historyOverrides: historyStats.overrides,
+    historyTotalTicks: historyStats.totalTicks,
     precisionRecallByThreshold,
     clearDiagnostics,
     mode,

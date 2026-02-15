@@ -74,7 +74,7 @@ export const ExperimentSummary = ({
                   </Text>
                   <Stack gap={2} align="flex-end">
                     <Text size="sm" c="dimmed">
-                      click acc {runAccuracy.toFixed(1)}% ‚ú precision {(run.metrics.precision * 100).toFixed(1)}% ‚ú recall {(run.metrics.recall * 100).toFixed(1)}%
+                      click acc {runAccuracy.toFixed(1)}% ‚ precision {(run.metrics.precision * 100).toFixed(1)}% ‚ recall {(run.metrics.recall * 100).toFixed(1)}%
                     </Text>
                     {run.metrics.avgLeadTimeMs !== null ? (
                       <Text size="xs" c="dimmed">
