@@ -2,6 +2,7 @@
   "name": "@diplom/predictor-core",
   "version": "0.1.0",
   "private": false,
+  "description": "Core prediction logic for user action forecasting: features, history prior, metrics, and strategy resolution.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -15,6 +16,13 @@
   },
   "files": [
     "dist"
+  ],
+  "keywords": [
+    "prediction",
+    "analytics",
+    "behavior",
+    "heuristic",
+    "history"
   ],
   "sideEffects": false,
   "scripts": {

@@ -56,6 +56,38 @@ export interface PredictionState {
   candidateTargetIds: string[];
 }
 
+export type PredictorStrategy = 'mouse' | 'history' | 'hybrid';
+
+export type PredictorSource = PredictorStrategy | 'none';
+
+export interface ComponentPrediction {
+  predictedTargetId: string | null;
+  confidence: number | null;
+}
+
+export interface RankedCandidateScore {
+  id: string;
+  score: number;
+  mouseScore: number | null;
+  historyScore: number | null;
+}
+
+export interface PredictionSnapshot {
+  strategy: PredictorStrategy;
+  source: PredictorSource;
+  predictedTargetId: string | null;
+  confidence: number | null;
+  candidateTargetIds: string[];
+  rankedCandidates: RankedCandidateScore[];
+  mouse: ComponentPrediction;
+  history: ComponentPrediction;
+}
+
+export interface HybridStrategyOptions {
+  mouseWeight?: number;
+  historyWeight?: number;
+}
+
 export type Phase2OutcomeType = 'TP' | 'FP' | 'FN';
 
 export interface Phase2Result {

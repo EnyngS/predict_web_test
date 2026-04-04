@@ -35,6 +35,17 @@ export interface RunMetrics {
   outcomesCount: number;
 }
 
+export interface PredictorRuntimeMetrics {
+  ticks: number;
+  click: ClickMetrics;
+  alarm: AlarmMetrics;
+  history: {
+    overrides: number;
+    totalTicks: number;
+    overrideRate: number;
+  };
+}
+
 export const toCandidateSamples = (
   samples: TrainingSample[],
   outputSize: number,
@@ -71,3 +82,25 @@ export const computeClickMetrics = (clicks: ClickOutcome[]): ClickMetrics => {
   const accuracy = total ? correct / total : 0;
   return { total, correct, accuracy };
 };
+
+export const createEmptyPredictorRuntimeMetrics = (): PredictorRuntimeMetrics => ({
+  ticks: 0,
+  click: {
+    total: 0,
+    correct: 0,
+    accuracy: 0,
+  },
+  alarm: {
+    tp: 0,
+    fp: 0,
+    fn: 0,
+    precision: 0,
+    recall: 0,
+    avgLeadTimeMs: null,
+  },
+  history: {
+    overrides: 0,
+    totalTicks: 0,
+    overrideRate: 0,
+  },
+});

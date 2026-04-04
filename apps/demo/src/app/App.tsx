@@ -1,4 +1,5 @@
 import { BehaviorTrackerGate } from '../features/behavior-tracking/ui/BehaviorTrackerGate';
+import { DemoPredictorProvider } from '../features/predictor-runtime/model/context';
 import { AppShellLayout } from '../widgets/layout/ui/AppShellLayout';
 import { MantineProvider } from './providers/MantineProvider';
 import { RouterProvider } from './providers/RouterProvider';
@@ -9,10 +10,12 @@ export const App = () => (
   <StoreProvider>
     <MantineProvider>
       <RouterProvider>
-        <BehaviorTrackerGate />
-        <AppShellLayout>
-          <AppRoutes />
-        </AppShellLayout>
+        <DemoPredictorProvider>
+          <BehaviorTrackerGate />
+          <AppShellLayout>
+            <AppRoutes />
+          </AppShellLayout>
+        </DemoPredictorProvider>
       </RouterProvider>
     </MantineProvider>
   </StoreProvider>

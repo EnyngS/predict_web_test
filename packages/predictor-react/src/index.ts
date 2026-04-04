@@ -1,4 +1,6 @@
 export { createBrowserStorage } from './adapters/browserStorage';
+export { createPredictorContext } from './context/createPredictorContext';
+export { definePredictorActionIds } from './definePredictorActionIds';
 export {
   createWindowEventAdapter,
   type EventSourceAdapter,
@@ -12,5 +14,21 @@ export {
 } from './hooks/useDecisionExperiment';
 export { useBehaviorTracker } from './hooks/useBehaviorTracker';
 export { usePredictionModel } from './hooks/usePredictionModel';
-export { usePredictor } from './hooks/usePredictor';
+export {
+  usePredictor,
+  type PredictorActionConfig,
+  type PredictorActionsApi,
+  type PredictorActionResult,
+  type PredictorActionState,
+  type PredictorActionsConfig,
+  type PredictorHandle,
+  type PredictorIntentContext,
+  type UsePredictorOptions,
+} from './hooks/usePredictor';
 export { useTargetsLayout } from './hooks/useTargetsLayout';
+export type {
+  HybridStrategyOptions,
+  PredictionSnapshot,
+  PredictorRuntimeMetrics,
+  PredictorStrategy,
+} from '@diplom/predictor-core';

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { KeyValueStorage } from '@diplom/predictor-core';
+import {
+  computeAlarmMetrics,
+  computeClickMetrics,
+  toCandidateSamples,
+  type ClickOutcome,
+  type KeyValueStorage,
+  type RunMetrics,
+} from '@diplom/predictor-core';
 import { createBrowserStorage } from '../adapters/browserStorage';
 import {
   createWindowEventAdapter,
@@ -30,7 +37,6 @@ import { usePredictionModel } from './usePredictionModel';
 import { useTargetsLayout } from './useTargetsLayout';
 import type {
   AlarmMetrics,
-  CandidateTrainingSample,
   CandidateDebugLog,
   ClickMetrics,
   InteractionMode,
@@ -42,7 +48,6 @@ import type {
   TrialTask,
   TrainingSample,
 } from '../model/types';
-import type { ClickOutcome, RunMetrics } from '@diplom/predictor-core';
 
 const HISTORY_STORAGE_KEY = 'decision-game-history';
 const HISTORY_PAGE_KEY = 'decision-game';
@@ -95,43 +100,6 @@ export type DecisionExperimentOptions = {
   storage?: {
     modelStorage?: KeyValueStorage;
   };
-};
-
-const toCandidateSamples = (
-  samples: TrainingSample[],
-  outputSize: number,
-): CandidateTrainingSample[] =>
-  samples
-    .map((sample) => {
-      if (sample.candidateTargetIds.length !== outputSize) return null;
-      const labelIndex = sample.candidateTargetIds.indexOf(sample.labelTargetId);
-      if (labelIndex === -1) return null;
-      return { ...sample, labelIndex };
-    })
-    .filter(Boolean) as CandidateTrainingSample[];
-
-const computeAlarmMetrics = (outcomes: Phase2Result[]): AlarmMetrics => {
-  const tp = outcomes.filter((item) => item.type === 'TP').length;
-  const fp = outcomes.filter((item) => item.type === 'FP').length;
-  const fn = outcomes.filter((item) => item.type === 'FN').length;
-  const leadTimes = outcomes
-    .filter((item) => item.type === 'TP' && typeof item.leadTimeMs === 'number')
-    .map((item) => item.leadTimeMs as number);
-
-  const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
-  const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
-  const avgLeadTimeMs = leadTimes.length
-    ? leadTimes.reduce((sum, val) => sum + val, 0) / leadTimes.length
-    : null;
-
-  return { tp, fp, fn, precision, recall, avgLeadTimeMs };
-};
-
-const computeClickMetrics = (clicks: ClickOutcome[]): ClickMetrics => {
-  const total = clicks.length;
-  const correct = clicks.filter((item) => item.isCorrect).length;
-  const accuracy = total ? correct / total : 0;
-  return { total, correct, accuracy };
 };
 
 export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) => {

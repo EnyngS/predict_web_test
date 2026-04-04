@@ -1,20 +1,34 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   AlarmPolicy,
+  CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
   MOVE_THROTTLE_MS,
   PREDICTION_INTERVAL_MS,
   SAMPLE_WINDOW_MS,
-  applyHistoryBonus,
   buildFeaturePack,
+  computeAlarmMetrics,
+  computeClickMetrics,
+  createEmptyPredictionSnapshot,
+  createEmptyPredictorRuntimeMetrics,
+  HistoryPrior,
+  resolvePredictorSnapshot,
   type AlarmStateSnapshot,
   type AlarmStats,
   type ClickOutcome,
-  type HistoryPrior,
+  type HybridStrategyOptions,
   type KeyValueStorage,
   type Phase2Result,
-  type PredictionState,
+  type PredictionSnapshot,
+  type PredictorRuntimeMetrics,
+  type PredictorStrategy,
   type TargetLayout,
 } from '@diplom/predictor-core';
 import { createBrowserStorage } from '../adapters/browserStorage';
@@ -23,205 +37,422 @@ import {
   type EventSourceAdapter,
 } from '../adapters/windowEventAdapter';
 import { useBehaviorTracker } from './useBehaviorTracker';
-import { usePredictionModel } from './usePredictionModel';
+import { useTargetsLayout } from './useTargetsLayout';
 
-type UsePredictorOptions = {
-  candidateCount: number;
-  getLayout: () => TargetLayout[];
-  eventSource?: EventSourceAdapter;
-  storage?: KeyValueStorage;
-  historyPrior?: HistoryPrior;
-  historyEnabled?: boolean;
-  weakConfidenceThreshold?: number;
-  bonusWeight?: number;
-  throttleMs?: number;
-  sampleWindowMs?: number;
-  predictionIntervalMs?: number;
-  clickPredictionLeadMs?: number;
-  onPrediction?: (prediction: PredictionState) => void;
-  onAlarmState?: (state: AlarmStateSnapshot, stats: AlarmStats) => void;
+const DEFAULT_HISTORY_STORAGE_KEY = 'predictor-history';
+const DEFAULT_HISTORY_PAGE_KEY = 'default';
+const DEFAULT_HISTORY_DECAY = 0.985;
+const DEFAULT_HISTORY_MAX_TARGETS = 50;
+const HISTORY_SAVE_DEBOUNCE_MS = 1000;
+const MAX_DIAGNOSTIC_ITEMS = 500;
+
+const capList = <T,>(items: T[], limit = MAX_DIAGNOSTIC_ITEMS) =>
+  items.length > limit ? items.slice(items.length - limit) : items;
+
+const toAlarmOutcomes = (
+  targetId: string,
+  tClick: number,
+  result: ReturnType<AlarmPolicy['onClick']>,
+): { outcomes: Phase2Result[]; leadMs: number | null } => {
+  let leadMs: number | null = null;
+
+  return {
+    outcomes: result.outcomes.map((outcome) => {
+      if (outcome.type === 'TP') {
+        leadMs = outcome.leadTimeMs;
+        return {
+          type: 'TP',
+          tAlarm: outcome.alarm.firedAt,
+          tClick,
+          actualTargetId: targetId,
+          predictedTargetId: outcome.alarm.targetId,
+          confidence: outcome.alarm.confidence,
+          leadTimeMs: outcome.leadTimeMs,
+        } as Phase2Result;
+      }
+
+      if (outcome.type === 'FP') {
+        return {
+          type: 'FP',
+          tAlarm: outcome.alarm.firedAt,
+          tClick: outcome.tClick,
+          predictedTargetId: outcome.alarm.targetId,
+          confidence: outcome.alarm.confidence,
+        } as Phase2Result;
+      }
+
+      return {
+        type: 'FN',
+        tClick,
+        actualTargetId: targetId,
+      } as Phase2Result;
+    }),
+    leadMs,
+  };
 };
 
-const createEmptyPredictionState = (): PredictionState => ({
-  predictedTargetId: null,
-  confidence: null,
-  candidateTargetIds: [],
-});
+const isHistoryOverride = (prediction: PredictionSnapshot) =>
+  prediction.strategy === 'hybrid' &&
+  Boolean(
+    prediction.predictedTargetId &&
+      prediction.mouse.predictedTargetId &&
+      prediction.predictedTargetId !== prediction.mouse.predictedTargetId,
+  );
 
-export const usePredictor = ({
-  candidateCount,
-  getLayout,
-  eventSource,
-  storage,
-  historyPrior,
-  historyEnabled = true,
-  weakConfidenceThreshold = 0.3,
-  bonusWeight = 0.5,
-  throttleMs = MOVE_THROTTLE_MS,
-  sampleWindowMs = SAMPLE_WINDOW_MS,
-  predictionIntervalMs = PREDICTION_INTERVAL_MS,
-  clickPredictionLeadMs = CLICK_PREDICTION_LEAD_MS,
+const updateHistoryMetrics = (
+  metrics: PredictorRuntimeMetrics,
+  strategy: PredictorStrategy,
+  prediction: PredictionSnapshot,
+) => {
+  const totalTicks =
+    metrics.history.totalTicks + (strategy === 'mouse' ? 0 : 1);
+  const overrides = metrics.history.overrides + (isHistoryOverride(prediction) ? 1 : 0);
+
+  return {
+    overrides,
+    totalTicks,
+    overrideRate: totalTicks > 0 ? overrides / totalTicks : 0,
+  };
+};
+
+export type PredictorActionResult = {
+  prediction: PredictionSnapshot;
+  click: ClickOutcome;
+  outcomes: Phase2Result[];
+  metrics: PredictorRuntimeMetrics;
+};
+
+export type PredictorIntentContext = {
+  targetId: string;
+  prediction: PredictionSnapshot;
+  confidence: number;
+  strategy: PredictorStrategy;
+};
+
+export type PredictorActionConfig<ActionId extends string = string> = {
+  minConfidence?: number;
+  onIntent?: (context: PredictorIntentContext & { targetId: ActionId }) => void;
+};
+
+export type PredictorActionsConfig<ActionId extends string = string> = Partial<
+  Record<ActionId, PredictorActionConfig<ActionId>>
+>;
+
+export type PredictorActionState<ActionId extends string = string> = {
+  targetId: ActionId;
+  isPredicted: boolean;
+  confidence: number | null;
+};
+
+export type PredictorActionsApi<ActionId extends string = string> = {
+  ref: (targetId: ActionId) => (node: HTMLElement | null) => void;
+  state: (targetId: ActionId) => PredictorActionState<ActionId>;
+  trigger: (targetId: ActionId) => PredictorActionResult;
+  commit: <Args extends unknown[]>(
+    targetId: ActionId,
+    action?: (...args: Args) => void,
+  ) => (...args: Args) => PredictorActionResult;
+  register: (
+    targetId: ActionId,
+    config: PredictorActionConfig<ActionId>,
+  ) => () => void;
+  unregister: (targetId: ActionId) => void;
+};
+
+export type PredictorHandle<ActionId extends string = string> = {
+  running: boolean;
+  strategy: PredictorStrategy;
+  setStrategy: (nextStrategy: PredictorStrategy) => void;
+  start: () => void;
+  stop: () => void;
+  clear: () => void;
+  reset: () => void;
+  resetHistory: () => Promise<void>;
+  registerTargetRef: (targetId: ActionId) => (node: HTMLElement | null) => void;
+  getLayout: () => TargetLayout[];
+  prediction: PredictionSnapshot;
+  metrics: PredictorRuntimeMetrics;
+  alarmState: AlarmStateSnapshot;
+  alarmStats: AlarmStats;
+  historyLastTargetId: string | null;
+  recordAction: (targetId: ActionId) => PredictorActionResult;
+  handleChoice: (targetId: ActionId) => PredictorActionResult;
+  actions: PredictorActionsApi<ActionId>;
+};
+
+export type UsePredictorOptions<ActionId extends string = string> = {
+  strategy?: PredictorStrategy;
+  autoStart?: boolean;
+  candidateCount?: number;
+  hybrid?: HybridStrategyOptions;
+  actions?: PredictorActionsConfig<ActionId>;
+  history?: {
+    storageKey?: string;
+    pageKey?: string;
+    decay?: number;
+    maxTargets?: number;
+    storage?: KeyValueStorage;
+  };
+  behavior?: {
+    eventSource?: EventSourceAdapter;
+    throttleMs?: number;
+    sampleWindowMs?: number;
+    predictionIntervalMs?: number;
+    clickPredictionLeadMs?: number;
+  };
+  onPrediction?: (prediction: PredictionSnapshot) => void;
+  onMetricsChange?: (metrics: PredictorRuntimeMetrics) => void;
+};
+
+export const usePredictor = <ActionId extends string = string>({
+  strategy: strategyProp = 'hybrid',
+  autoStart = true,
+  candidateCount: candidateCountProp = CANDIDATE_COUNT,
+  hybrid,
+  actions,
+  history,
+  behavior,
   onPrediction,
-  onAlarmState,
-}: UsePredictorOptions) => {
+  onMetricsChange,
+}: UsePredictorOptions<ActionId> = {}): PredictorHandle<ActionId> => {
+  const [strategy, setStrategy] = useState<PredictorStrategy>(strategyProp);
+  const [running, setRunning] = useState(autoStart);
+
   const defaultEventSource = useMemo(() => createWindowEventAdapter(), []);
   const defaultStorage = useMemo(() => createBrowserStorage(), []);
-  const resolvedEventSource = eventSource ?? defaultEventSource;
-  const resolvedStorage = storage ?? defaultStorage;
+  const resolvedEventSource = behavior?.eventSource ?? defaultEventSource;
+  const resolvedHistoryStorage = history?.storage ?? defaultStorage;
 
+  const throttleMs = behavior?.throttleMs ?? MOVE_THROTTLE_MS;
+  const sampleWindowMs = behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
+  const predictionIntervalMs =
+    behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
+  const clickPredictionLeadMs =
+    behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
+  const candidateCount = Math.max(1, candidateCountProp);
+
+  const { registerTargetRef, getLayout } = useTargetsLayout();
   const behaviorTracker = useBehaviorTracker({
     throttleMs,
     eventSource: resolvedEventSource,
   });
-  const {
-    state: modelState,
-    predict,
-    train,
-    load,
-    reset: resetModel,
-    trainingHistory,
-    trainingStats,
-    resetTrainingHistory,
-  } = usePredictionModel({ storage: resolvedStorage });
-
   const alarmPolicy = useMemo(() => new AlarmPolicy(), []);
-  const [running, setRunning] = useState(false);
-  const [lastPrediction, setLastPrediction] = useState<PredictionState>(createEmptyPredictionState);
-  const [alarmState, setAlarmState] = useState<AlarmStateSnapshot>(() => alarmPolicy.getState());
-  const [alarmStats, setAlarmStats] = useState<AlarmStats>(() => alarmPolicy.getStats());
+  const historyPrior = useMemo(
+    () =>
+      new HistoryPrior(
+        history?.storageKey ?? DEFAULT_HISTORY_STORAGE_KEY,
+        history?.pageKey ?? DEFAULT_HISTORY_PAGE_KEY,
+        {
+          decay: history?.decay ?? DEFAULT_HISTORY_DECAY,
+          maxTargets: history?.maxTargets ?? DEFAULT_HISTORY_MAX_TARGETS,
+          storage: resolvedHistoryStorage,
+        },
+      ),
+    [
+      history?.decay,
+      history?.maxTargets,
+      history?.pageKey,
+      history?.storageKey,
+      resolvedHistoryStorage,
+    ],
+  );
 
-  const setPredictionState = useCallback(
-    (next: PredictionState) => {
-      setLastPrediction(next);
-      onPrediction?.(next);
+  const [prediction, setPrediction] = useState<PredictionSnapshot>(() =>
+    createEmptyPredictionSnapshot(strategyProp),
+  );
+  const [metrics, setMetrics] = useState<PredictorRuntimeMetrics>(() =>
+    createEmptyPredictorRuntimeMetrics(),
+  );
+  const [alarmState, setAlarmState] = useState<AlarmStateSnapshot>(() =>
+    alarmPolicy.getState(),
+  );
+  const [alarmStats, setAlarmStats] = useState<AlarmStats>(() => alarmPolicy.getStats());
+  const [historyLastTargetId, setHistoryLastTargetId] = useState<string | null>(null);
+
+  const metricsRef = useRef(metrics);
+  const clickOutcomesRef = useRef<ClickOutcome[]>([]);
+  const alarmOutcomesRef = useRef<Phase2Result[]>([]);
+  const historySaveTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+  const staticActionsRef = useRef<PredictorActionsConfig<ActionId>>(actions ?? {});
+  const registeredActionsRef = useRef<PredictorActionsConfig<ActionId>>({});
+  const intentStateRef = useRef<Record<string, boolean>>({});
+
+  staticActionsRef.current = actions ?? {};
+
+  const pushPrediction = useCallback(
+    (nextPrediction: PredictionSnapshot) => {
+      onPrediction?.(nextPrediction);
+      setPrediction(nextPrediction);
     },
     [onPrediction],
   );
 
-  const updateAlarmState = useCallback(
-    (time?: number) => {
-      const nextState = alarmPolicy.getState(time);
-      const nextStats = alarmPolicy.getStats();
-      setAlarmState(nextState);
-      setAlarmStats(nextStats);
-      onAlarmState?.(nextState, nextStats);
+  const pushMetrics = useCallback(
+    (nextMetrics: PredictorRuntimeMetrics) => {
+      metricsRef.current = nextMetrics;
+      onMetricsChange?.(nextMetrics);
+      setMetrics(nextMetrics);
     },
-    [alarmPolicy, onAlarmState],
+    [onMetricsChange],
+  );
+
+  const resetAlarmState = useCallback(() => {
+    setAlarmState(alarmPolicy.getState());
+    setAlarmStats(alarmPolicy.getStats());
+  }, [alarmPolicy]);
+
+  const scheduleHistorySave = useCallback(() => {
+    if (historySaveTimerRef.current) {
+      globalThis.clearTimeout(historySaveTimerRef.current);
+    }
+
+    historySaveTimerRef.current = globalThis.setTimeout(() => {
+      void historyPrior.save();
+      historySaveTimerRef.current = null;
+    }, HISTORY_SAVE_DEBOUNCE_MS);
+  }, [historyPrior]);
+
+  const buildPrediction = useCallback(
+    (params?: { endTimeMs?: number; moveOnly?: boolean }) => {
+      const layouts = getLayout();
+      const fallbackCandidateIds = layouts.map((layout) => layout.id);
+      if (!fallbackCandidateIds.length) {
+        return createEmptyPredictionSnapshot(strategy);
+      }
+
+      const trackedEvents = behaviorTracker.getRecentEvents(
+        sampleWindowMs,
+        params?.endTimeMs,
+      );
+      const predictionEvents = params?.moveOnly
+        ? trackedEvents.filter((event) => event.type === 'move')
+        : trackedEvents;
+      const featurePack = predictionEvents.length
+        ? buildFeaturePack(
+            predictionEvents,
+            layouts,
+            Math.min(candidateCount, fallbackCandidateIds.length),
+          )
+        : null;
+
+      return resolvePredictorSnapshot({
+        strategy,
+        featurePack,
+        fallbackCandidateIds,
+        historyPrior,
+        hybrid,
+      });
+    },
+    [
+      behaviorTracker,
+      candidateCount,
+      getLayout,
+      historyPrior,
+      hybrid,
+      sampleWindowMs,
+      strategy,
+    ],
   );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    setStrategy(strategyProp);
+  }, [strategyProp]);
 
   useEffect(() => {
-    if (!historyPrior) return;
-    void historyPrior.load();
+    setRunning(autoStart);
+  }, [autoStart]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void historyPrior.load().then(() => {
+      if (cancelled) return;
+      setHistoryLastTargetId(historyPrior.getLastTargetId());
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [historyPrior]);
+
+  useEffect(
+    () => () => {
+      if (historySaveTimerRef.current) {
+        globalThis.clearTimeout(historySaveTimerRef.current);
+        historySaveTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!running) {
       behaviorTracker.stop();
-      return;
+      return undefined;
     }
+
     behaviorTracker.start();
     return () => behaviorTracker.stop();
   }, [behaviorTracker, running]);
 
   useEffect(() => {
-    if (!running || modelState.status !== 'ready') return undefined;
+    if (!running) return undefined;
 
     const id = globalThis.setInterval(() => {
       const now = Date.now();
-      const events = behaviorTracker
-        .getRecentEvents(sampleWindowMs)
-        .filter((event) => event.type === 'move');
-
-      const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
-      if (!featurePack) {
-        setPredictionState(createEmptyPredictionState());
-        const tickResult = alarmPolicy.updateTick({ targetId: null, confidence: null, t: now });
-        setAlarmState(tickResult.state);
-        setAlarmStats(tickResult.stats);
-        onAlarmState?.(tickResult.state, tickResult.stats);
-        return;
-      }
-
-      const probabilities = predict(featurePack.features);
-      if (!probabilities || probabilities.length !== candidateCount) {
-        setPredictionState(createEmptyPredictionState());
-        const tickResult = alarmPolicy.updateTick({ targetId: null, confidence: null, t: now });
-        setAlarmState(tickResult.state);
-        setAlarmStats(tickResult.stats);
-        onAlarmState?.(tickResult.state, tickResult.stats);
-        return;
-      }
-
-      let top1Idx = -1;
-      let top1Val = -Infinity;
-      probabilities.forEach((value, idx) => {
-        if (value > top1Val) {
-          top1Val = value;
-          top1Idx = idx;
-        }
-      });
-
-      const candidateTargetIds = featurePack.candidateTargetIds;
-      const basePredictedId = top1Idx >= 0 ? candidateTargetIds[top1Idx] ?? null : null;
-      const baseConfidence = top1Idx >= 0 ? probabilities[top1Idx] ?? null : null;
-
-      let predictedTargetId = basePredictedId;
-      let confidence = baseConfidence;
-
-      if (historyEnabled && historyPrior && candidateTargetIds.length) {
-        const historyResult = historyPrior.getScores(candidateTargetIds);
-        const hybrid = applyHistoryBonus({
-          basePredictedId,
-          baseConfidence,
-          candidateIds: candidateTargetIds,
-          historyScores: historyResult.scores,
-          options: {
-            weakConfidenceThreshold,
-            bonusWeight,
-          },
-        });
-        predictedTargetId = hybrid.predictedId;
-        confidence = hybrid.confidence;
-      }
-
-      const predictionState: PredictionState = {
-        predictedTargetId,
-        confidence,
-        candidateTargetIds,
-      };
-      setPredictionState(predictionState);
+      const nextPrediction = buildPrediction({ moveOnly: true });
+      pushPrediction(nextPrediction);
 
       const tickResult = alarmPolicy.updateTick({
-        targetId: predictedTargetId,
-        confidence,
+        targetId: nextPrediction.predictedTargetId,
+        confidence: nextPrediction.confidence,
         t: now,
       });
       setAlarmState(tickResult.state);
       setAlarmStats(tickResult.stats);
-      onAlarmState?.(tickResult.state, tickResult.stats);
+
+      pushMetrics({
+        ...metricsRef.current,
+        ticks: metricsRef.current.ticks + 1,
+        history: updateHistoryMetrics(metricsRef.current, strategy, nextPrediction),
+      });
+
+      const mergedActions = {
+        ...staticActionsRef.current,
+        ...registeredActionsRef.current,
+      };
+
+      (Object.entries(mergedActions) as Array<[ActionId, PredictorActionConfig<ActionId>]>).forEach(
+        ([targetId, config]) => {
+        const isPredicted = nextPrediction.predictedTargetId === targetId;
+        const confidence = isPredicted ? nextPrediction.confidence ?? 0 : 0;
+        const minConfidence = config.minConfidence ?? 0.7;
+        const shouldFireIntent = isPredicted && confidence >= minConfidence;
+        const wasActive = intentStateRef.current[targetId] ?? false;
+
+        if (shouldFireIntent && !wasActive && config.onIntent) {
+          config.onIntent({
+            targetId,
+            prediction: nextPrediction,
+            confidence,
+            strategy,
+          });
+        }
+
+        intentStateRef.current[targetId] = shouldFireIntent;
+        },
+      );
     }, predictionIntervalMs);
 
     return () => globalThis.clearInterval(id);
   }, [
     alarmPolicy,
-    behaviorTracker,
-    bonusWeight,
-    candidateCount,
-    getLayout,
-    historyEnabled,
-    historyPrior,
-    modelState.status,
-    onAlarmState,
-    predict,
+    buildPrediction,
     predictionIntervalMs,
+    pushMetrics,
+    pushPrediction,
     running,
-    sampleWindowMs,
-    setPredictionState,
-    weakConfidenceThreshold,
+    strategy,
   ]);
 
   const start = useCallback(() => {
@@ -236,121 +467,156 @@ export const usePredictor = ({
     behaviorTracker.clear();
   }, [behaviorTracker]);
 
-  const reset = useCallback(async () => {
-    setRunning(false);
-    behaviorTracker.stop();
+  const reset = useCallback(() => {
     behaviorTracker.clear();
     alarmPolicy.reset();
-    updateAlarmState();
-    setPredictionState(createEmptyPredictionState());
-    await resetModel();
-    resetTrainingHistory();
-  }, [
-    alarmPolicy,
-    behaviorTracker,
-    resetModel,
-    resetTrainingHistory,
-    setPredictionState,
-    updateAlarmState,
-  ]);
+    clickOutcomesRef.current = [];
+    alarmOutcomesRef.current = [];
+    intentStateRef.current = {};
+    pushPrediction(createEmptyPredictionSnapshot(strategy));
+    pushMetrics(createEmptyPredictorRuntimeMetrics());
+    resetAlarmState();
+  }, [alarmPolicy, behaviorTracker, pushMetrics, pushPrediction, resetAlarmState, strategy]);
 
-  const handleChoice = useCallback(
-    (targetId: string): { click: ClickOutcome; outcomes: Phase2Result[] } => {
+  const resetHistory = useCallback(async () => {
+    await historyPrior.reset();
+    setHistoryLastTargetId(null);
+  }, [historyPrior]);
+
+  const recordAction = useCallback(
+    (targetId: ActionId): PredictorActionResult => {
       const tClick = Date.now();
       const clickTime = resolvedEventSource.now();
       const sampleEndMs = Math.max(0, clickTime - clickPredictionLeadMs);
-      const events = behaviorTracker.getRecentEvents(sampleWindowMs, sampleEndMs);
-      const featurePack = buildFeaturePack(events, getLayout(), candidateCount);
-      const probabilities = featurePack ? predict(featurePack.features) : null;
-
-      let predictedTargetId: string | null = null;
-      let confidence: number | null = null;
-
-      if (featurePack && probabilities && probabilities.length === candidateCount) {
-        const topIndex = probabilities.reduce(
-          (best, value, index) => (value > probabilities[best] ? index : best),
-          0,
-        );
-        predictedTargetId = featurePack.candidateTargetIds[topIndex] ?? null;
-        confidence = probabilities[topIndex] ?? null;
-      }
-
-      const alarmClick = alarmPolicy.onClick(targetId, tClick);
-      setAlarmState(alarmClick.state);
-      setAlarmStats(alarmClick.stats);
-      onAlarmState?.(alarmClick.state, alarmClick.stats);
-
-      let leadMs: number | null = null;
-      const outcomes = alarmClick.outcomes.map((outcome) => {
-        if (outcome.type === 'TP') {
-          leadMs = outcome.leadTimeMs;
-          return {
-            type: 'TP',
-            tAlarm: outcome.alarm.firedAt,
-            tClick,
-            actualTargetId: targetId,
-            predictedTargetId: outcome.alarm.targetId,
-            confidence: outcome.alarm.confidence,
-            leadTimeMs: outcome.leadTimeMs,
-          } as Phase2Result;
-        }
-        if (outcome.type === 'FP') {
-          return {
-            type: 'FP',
-            tAlarm: outcome.alarm.firedAt,
-            tClick,
-            predictedTargetId: outcome.alarm.targetId,
-            confidence: outcome.alarm.confidence,
-          } as Phase2Result;
-        }
-        return {
-          type: 'FN',
-          tClick,
-          actualTargetId: targetId,
-        } as Phase2Result;
+      const actionPrediction = buildPrediction({
+        endTimeMs: sampleEndMs,
+        moveOnly: false,
       });
 
+      pushPrediction(actionPrediction);
+
+      const alarmResult = alarmPolicy.onClick(targetId, tClick);
+      setAlarmState(alarmResult.state);
+      setAlarmStats(alarmResult.stats);
+
+      const { outcomes, leadMs } = toAlarmOutcomes(targetId, tClick, alarmResult);
+      const click: ClickOutcome = {
+        t: tClick,
+        actualTargetId: targetId,
+        predictedTargetId: actionPrediction.predictedTargetId,
+        confidence: actionPrediction.confidence,
+        isCorrect: Boolean(
+          actionPrediction.predictedTargetId &&
+            actionPrediction.predictedTargetId === targetId,
+        ),
+        leadMs,
+      };
+
+      clickOutcomesRef.current = capList([...clickOutcomesRef.current, click]);
+      alarmOutcomesRef.current = capList([...alarmOutcomesRef.current, ...outcomes]);
+
+      historyPrior.recordClick(targetId);
+      setHistoryLastTargetId(targetId);
+      scheduleHistorySave();
+
+      const nextMetrics: PredictorRuntimeMetrics = {
+        ...metricsRef.current,
+        click: computeClickMetrics(clickOutcomesRef.current),
+        alarm: computeAlarmMetrics(alarmOutcomesRef.current),
+      };
+      pushMetrics(nextMetrics);
+
       return {
-        click: {
-          t: tClick,
-          actualTargetId: targetId,
-          predictedTargetId,
-          confidence,
-          isCorrect: Boolean(predictedTargetId && predictedTargetId === targetId),
-          leadMs,
-        },
+        prediction: actionPrediction,
+        click,
         outcomes,
+        metrics: nextMetrics,
       };
     },
     [
       alarmPolicy,
-      behaviorTracker,
-      candidateCount,
+      buildPrediction,
       clickPredictionLeadMs,
-      getLayout,
-      onAlarmState,
-      predict,
+      historyPrior,
+      pushMetrics,
+      pushPrediction,
       resolvedEventSource,
-      sampleWindowMs,
+      scheduleHistorySave,
     ],
+  );
+
+  const setStrategyMode = useCallback((nextStrategy: PredictorStrategy) => {
+    setStrategy(nextStrategy);
+  }, []);
+
+  const getActionState = useCallback(
+    (targetId: ActionId): PredictorActionState<ActionId> => ({
+      targetId,
+      isPredicted: prediction.predictedTargetId === targetId,
+      confidence:
+        prediction.predictedTargetId === targetId ? prediction.confidence : null,
+    }),
+    [prediction],
+  );
+
+  const triggerAction = useCallback(
+    (targetId: ActionId) => recordAction(targetId),
+    [recordAction],
+  );
+
+  const commitAction = useCallback(
+    <Args extends unknown[]>(targetId: ActionId, action?: (...args: Args) => void) =>
+      (...args: Args) => {
+        const result = recordAction(targetId);
+        action?.(...args);
+        return result;
+      },
+    [recordAction],
+  );
+
+  const unregisterAction = useCallback((targetId: ActionId) => {
+    delete registeredActionsRef.current[targetId];
+    delete intentStateRef.current[targetId];
+  }, []);
+
+  const registerAction = useCallback(
+    (targetId: ActionId, config: PredictorActionConfig<ActionId>) => {
+      registeredActionsRef.current[targetId] = config;
+      return () => unregisterAction(targetId);
+    },
+    [unregisterAction],
+  );
+
+  const getActionRef = useCallback(
+    (targetId: ActionId) => registerTargetRef(targetId),
+    [registerTargetRef],
   );
 
   return {
     running,
+    strategy,
+    setStrategy: setStrategyMode,
     start,
     stop,
     clear,
     reset,
-    handleChoice,
-    lastPrediction,
+    resetHistory,
+    registerTargetRef: getActionRef,
+    getLayout,
+    prediction,
+    metrics,
     alarmState,
     alarmStats,
-    modelState,
-    train,
-    predict,
-    load,
-    resetModel,
-    trainingHistory,
-    trainingStats,
+    historyLastTargetId,
+    recordAction,
+    handleChoice: recordAction,
+    actions: {
+      ref: getActionRef,
+      state: getActionState,
+      trigger: triggerAction,
+      commit: commitAction,
+      register: registerAction,
+      unregister: unregisterAction,
+    },
   };
 };
