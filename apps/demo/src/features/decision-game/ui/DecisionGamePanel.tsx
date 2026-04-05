@@ -1,5 +1,5 @@
-import { Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
-import { useDecisionExperiment } from '@diplom/predictor-react';
+﻿import { Badge, Button, Card, Group, Stack, Text } from '@mantine/core';
+import { useDecisionExperiment } from '../model/useDecisionExperiment';
 
 import { saveSession } from '../lib/saveSession';
 import { ControlBar } from './ControlBar';
@@ -12,27 +12,27 @@ const phaseText = (phase: ReturnType<typeof useDecisionExperiment>['phase']) => 
   switch (phase) {
     case 'phase1':
       return {
-        label: 'Фаза 1: Тренировка',
-        // description: 'Выбирайте карточки — мы фиксируем траекторию перед кликом.',
+        label: 'Р¤Р°Р·Р° 1: РўСЂРµРЅРёСЂРѕРІРєР°',
+        // description: 'Р’С‹Р±РёСЂР°Р№С‚Рµ РєР°СЂС‚РѕС‡РєРё вЂ” РјС‹ С„РёРєСЃРёСЂСѓРµРј С‚СЂР°РµРєС‚РѕСЂРёСЋ РїРµСЂРµРґ РєР»РёРєРѕРј.',
       };
     case 'training':
       return {
-        label: 'Обучение модели',
-        // description: 'Обучаемся на собранных примерах...',
+        label: 'РћР±СѓС‡РµРЅРёРµ РјРѕРґРµР»Рё',
+        // description: 'РћР±СѓС‡Р°РµРјСЃСЏ РЅР° СЃРѕР±СЂР°РЅРЅС‹С… РїСЂРёРјРµСЂР°С…...',
       };
     case 'phase2':
       return {
-        label: 'Фаза 2: Тест',
-        // description: 'Модель пытается угадать ваш выбор до клика.',
+        label: 'Р¤Р°Р·Р° 2: РўРµСЃС‚',
+        // description: 'РњРѕРґРµР»СЊ РїС‹С‚Р°РµС‚СЃСЏ СѓРіР°РґР°С‚СЊ РІР°С€ РІС‹Р±РѕСЂ РґРѕ РєР»РёРєР°.',
       };
     case 'finished':
       return {
-        label: 'Эксперимент завершён',
-        // description: 'Можно начать заново и сравнить результаты.',
+        label: 'Р­РєСЃРїРµСЂРёРјРµРЅС‚ Р·Р°РІРµСЂС€С‘РЅ',
+        // description: 'РњРѕР¶РЅРѕ РЅР°С‡Р°С‚СЊ Р·Р°РЅРѕРІРѕ Рё СЃСЂР°РІРЅРёС‚СЊ СЂРµР·СѓР»СЊС‚Р°С‚С‹.',
       };
     default:
       return {
-        label: 'Ожидание старта',
+        label: 'РћР¶РёРґР°РЅРёРµ СЃС‚Р°СЂС‚Р°',
         description: '',
       };
   }
@@ -98,9 +98,9 @@ export const DecisionGamePanel = () => {
   const totalTrials = phase === 'phase2' || phase === 'finished' ? totals.phase2 : totals.phase1;
   const actionLabel =
     phase === 'idle'
-      ? 'Начать тренировку'
+      ? 'РќР°С‡Р°С‚СЊ С‚СЂРµРЅРёСЂРѕРІРєСѓ'
       : phase === 'phase2'
-        ? 'Начать тест'
+        ? 'РќР°С‡Р°С‚СЊ С‚РµСЃС‚'
         : phase === 'finished'
           ? 'Run Phase 2'
           : 'In progress...';
@@ -113,16 +113,16 @@ export const DecisionGamePanel = () => {
 
   return (
     <Stack gap="md">
-      {/* <Title order={3}>Эксперимент: игра принятия решений</Title> */}
+      {/* <Title order={3}>Р­РєСЃРїРµСЂРёРјРµРЅС‚: РёРіСЂР° РїСЂРёРЅСЏС‚РёСЏ СЂРµС€РµРЅРёР№</Title> */}
 
       {/* <Card withBorder padding="sm" radius="md">
         <Group justify="space-between" align="center">
           <Stack gap={4}>
             <Text fw={600} size="sm">
-              Режим кликов
+              Р РµР¶РёРј РєР»РёРєРѕРІ
             </Text>
             <Text size="xs" c="dimmed">
-              Переключение доступно в начале или после завершения сессии.
+              РџРµСЂРµРєР»СЋС‡РµРЅРёРµ РґРѕСЃС‚СѓРїРЅРѕ РІ РЅР°С‡Р°Р»Рµ РёР»Рё РїРѕСЃР»Рµ Р·Р°РІРµСЂС€РµРЅРёСЏ СЃРµСЃСЃРёРё.
             </Text>
           </Stack>
           <SegmentedControl
@@ -155,7 +155,7 @@ export const DecisionGamePanel = () => {
 
       <Group justify="space-between" align="center">
         <Text size="sm" c="dimmed">
-          Тест: {runCount || 0}
+          РўРµСЃС‚: {runCount || 0}
           {/* {isRunActive && currentRunNumber ? ` (current: #${currentRunNumber})` : ''} */}
         </Text>
         <Group gap="xs">
@@ -164,7 +164,7 @@ export const DecisionGamePanel = () => {
             variant="light"
             onClick={() => startPhase2Run()}
             disabled={!canStartRun}
-          > Тест
+          > РўРµСЃС‚
             {/* {runCount ? 'Run again' : 'Run Phase 2'} */}
           </Button>
           <Button
@@ -173,7 +173,7 @@ export const DecisionGamePanel = () => {
             onClick={addTrainingRound}
             disabled={!canAddRound}
           >
-            Добавить тренировку модели
+            Р”РѕР±Р°РІРёС‚СЊ С‚СЂРµРЅРёСЂРѕРІРєСѓ РјРѕРґРµР»Рё
           </Button>
           <Button
             size="sm"
@@ -182,7 +182,7 @@ export const DecisionGamePanel = () => {
             onClick={resetExperiment}
             disabled={phase === 'training'}
           >
-            Удалить модель
+            РЈРґР°Р»РёС‚СЊ РјРѕРґРµР»СЊ
           </Button>
         </Group>
       </Group>
@@ -190,11 +190,11 @@ export const DecisionGamePanel = () => {
       {mode === 'task' && currentTask ? (
         <Card withBorder padding="md" radius="md">
           <Stack gap="xs">
-            <Text fw={700}>Задание</Text>
+            <Text fw={700}>Р—Р°РґР°РЅРёРµ</Text>
             <Text>{currentTask.prompt}</Text>
             {typeof lastAnswerCorrect === 'boolean' ? (
               <Badge color={lastAnswerCorrect ? 'green' : 'red'} variant="light" size="sm">
-                {lastAnswerCorrect ? 'Верно' : 'Неверно'}
+                {lastAnswerCorrect ? 'Р’РµСЂРЅРѕ' : 'РќРµРІРµСЂРЅРѕ'}
               </Badge>
             ) : null}
           </Stack>
@@ -254,3 +254,4 @@ export const DecisionGamePanel = () => {
     </Stack>
   );
 };
+

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+﻿import { useMemo } from 'react';
 
 import {
   EventBuffer,
@@ -6,7 +6,10 @@ import {
   EVENTS_MAX_BUFFER_SIZE,
   type RawEvent,
 } from '@diplom/predictor-core';
-import type { EventSourceAdapter, PointerSourceEvent } from '../adapters/windowEventAdapter';
+import type {
+  EventSourceAdapter,
+  PointerSourceEvent,
+} from '../adapters/windowEventAdapter';
 
 type UseBehaviorTrackerOptions = {
   throttleMs: number;
@@ -53,7 +56,10 @@ class BehaviorTracker {
     this.eventBuffer.clear();
   }
 
-  getRecentEvents(windowMs: number, endTimeMs: number = this.options.eventSource.now()): RawEvent[] {
+  getRecentEvents(
+    windowMs: number,
+    endTimeMs: number = this.options.eventSource.now(),
+  ): RawEvent[] {
     return this.eventBuffer.getRecentEvents(windowMs, endTimeMs);
   }
 
@@ -61,6 +67,7 @@ class BehaviorTracker {
     const recent = this.getRecentEvents(windowMs);
     const moves = recent.filter((event) => event.type === 'move').length;
     const movePerSec = windowMs > 0 ? (moves * 1000) / windowMs : 0;
+
     return {
       total: this.eventBuffer.size,
       movePerSec,
@@ -70,6 +77,7 @@ class BehaviorTracker {
   private handleMove(event: PointerSourceEvent) {
     const now = event.timestamp ?? this.options.eventSource.now();
     if (now - this.lastMoveTimestamp < this.options.throttleMs) return;
+
     this.lastMoveTimestamp = now;
     this.pushEvent(event, 'move', now);
   }
@@ -79,7 +87,11 @@ class BehaviorTracker {
     this.pushEvent(event, 'click', now);
   }
 
-  private pushEvent(event: PointerSourceEvent, type: RawEvent['type'], timestamp: number) {
+  private pushEvent(
+    event: PointerSourceEvent,
+    type: RawEvent['type'],
+    timestamp: number,
+  ) {
     const { width, height } = this.options.eventSource.getViewportSize();
     const safeWidth = width || 1;
     const safeHeight = height || 1;
@@ -114,12 +126,15 @@ export const useBehaviorTracker = ({
     [eventSource, maxBufferMs, maxBufferSize, throttleMs],
   );
 
-  return {
-    start: () => tracker.start(),
-    stop: () => tracker.stop(),
-    clear: () => tracker.clear(),
-    getRecentEvents: (windowMs: number, endTimeMs?: number) =>
-      tracker.getRecentEvents(windowMs, endTimeMs),
-    getStats: (windowMs: number) => tracker.getStats(windowMs),
-  };
+  return useMemo(
+    () => ({
+      start: () => tracker.start(),
+      stop: () => tracker.stop(),
+      clear: () => tracker.clear(),
+      getRecentEvents: (windowMs: number, endTimeMs?: number) =>
+        tracker.getRecentEvents(windowMs, endTimeMs),
+      getStats: (windowMs: number) => tracker.getStats(windowMs),
+    }),
+    [tracker],
+  );
 };

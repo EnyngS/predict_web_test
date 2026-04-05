@@ -1,17 +1,12 @@
-export { createBrowserStorage } from './adapters/browserStorage';
-export { createPredictorContext } from './context/createPredictorContext';
-export { definePredictorActionIds } from './definePredictorActionIds';
+﻿export { createBrowserStorage } from './adapters/browserStorage';
 export {
   createWindowEventAdapter,
   type EventSourceAdapter,
   type EventSourceListeners,
   type PointerSourceEvent,
 } from './adapters/windowEventAdapter';
-export {
-  useDecisionExperiment,
-  type DecisionExperimentOptions,
-  type DecisionExperimentSavePayload,
-} from './hooks/useDecisionExperiment';
+export { createPredictorContext } from './context/createPredictorContext';
+export { definePredictorActionIds } from './definePredictorActionIds';
 export { useBehaviorTracker } from './hooks/useBehaviorTracker';
 export { usePredictionModel } from './hooks/usePredictionModel';
 export {

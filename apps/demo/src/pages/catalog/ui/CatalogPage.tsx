@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+﻿import { useCallback, useMemo } from 'react';
 import {
   Badge,
   Button,
@@ -12,7 +12,9 @@ import {
 
 import {
   type DemoPredictorActionId,
+  useDemoPredictor,
   useDemoPredictorAction,
+  useDemoPredictorRuntime,
 } from '../../../features/predictor-runtime/model/context';
 import { PageLayout } from '../../../shared/ui/PageLayout';
 
@@ -56,15 +58,32 @@ const catalogItems: Array<{
 type CatalogItemCardProps = {
   item: (typeof catalogItems)[number];
   isOpened: boolean;
+  disabled: boolean;
+  prefetchedAt: number | null;
+  onIntent: (targetId: DemoPredictorActionId) => void;
   onOpen: (targetId: DemoPredictorActionId) => void;
 };
 
-const CatalogItemCard = ({ item, isOpened, onOpen }: CatalogItemCardProps) => {
-  const [prefetchedAt, setPrefetchedAt] = useState<number | null>(null);
+const formatClock = (value: number | null) =>
+  value === null
+    ? 'ещё не срабатывал'
+    : new Intl.DateTimeFormat('ru-RU', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }).format(value);
 
+const CatalogItemCard = ({
+  item,
+  isOpened,
+  disabled,
+  prefetchedAt,
+  onIntent,
+  onOpen,
+}: CatalogItemCardProps) => {
   const handleIntent = useCallback(() => {
-    setPrefetchedAt(Date.now());
-  }, []);
+    onIntent(item.id);
+  }, [item.id, onIntent]);
 
   const actionConfig = useMemo(
     () => ({
@@ -77,38 +96,36 @@ const CatalogItemCard = ({ item, isOpened, onOpen }: CatalogItemCardProps) => {
   const action = useDemoPredictorAction(item.id, actionConfig);
   const confidence = action.state.confidence ?? 0;
   const confidencePercent = Math.round(confidence * 100);
-  const prefetchedLabel = prefetchedAt
-    ? new Intl.DateTimeFormat('ru-RU', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }).format(prefetchedAt)
-    : null;
+  const statusColor = isOpened ? 'green' : action.state.isPredicted ? 'blue' : 'gray';
+  const statusLabel = isOpened ? 'opened' : action.state.isPredicted ? 'predicted' : 'idle';
 
   return (
     <Card
       withBorder
       shadow="xs"
       radius="md"
+      h="100%"
       style={{
         borderColor: action.state.isPredicted
           ? 'var(--mantine-color-blue-5)'
           : undefined,
       }}
     >
-      <Stack gap="sm">
-        <Group justify="space-between" align="flex-start">
-          <Stack gap={2}>
+      <Stack gap="sm" h="100%">
+        <Group justify="space-between" align="flex-start" wrap="nowrap">
+          <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
             <Text fw={600}>{item.title}</Text>
-            <Text size="sm" c="dimmed">
+            <Text size="sm" c="dimmed" mih={44}>
               {item.description}
             </Text>
           </Stack>
           <Badge
-            color={isOpened ? 'green' : action.state.isPredicted ? 'blue' : 'gray'}
+            color={statusColor}
             variant="light"
+            miw={96}
+            style={{ textAlign: 'center', flexShrink: 0 }}
           >
-            {isOpened ? 'opened' : action.state.isPredicted ? 'predicted' : 'idle'}
+            {statusLabel}
           </Badge>
         </Group>
 
@@ -124,15 +141,20 @@ const CatalogItemCard = ({ item, isOpened, onOpen }: CatalogItemCardProps) => {
           <Progress value={confidencePercent} size="sm" />
         </Stack>
 
-        <Text size="xs" c="dimmed">
-          {prefetchedLabel
-            ? `Intent hook already fired at ${prefetchedLabel}.`
-            : 'Intent callback fires automatically when confidence crosses the threshold.'}
-        </Text>
+        <Stack gap={2} mih={40}>
+          <Text size="xs" c="dimmed">
+            intent threshold: 72%
+          </Text>
+          <Text size="xs" c="dimmed">
+            last intent: {formatClock(prefetchedAt)}
+          </Text>
+        </Stack>
 
         <Button
           ref={action.ref}
           fullWidth
+          mt="auto"
+          disabled={disabled}
           onClick={action.commit(() => onOpen(item.id))}
         >
           Открыть карточку
@@ -143,26 +165,97 @@ const CatalogItemCard = ({ item, isOpened, onOpen }: CatalogItemCardProps) => {
 };
 
 const CatalogPage = () => {
-  const [openedTargetId, setOpenedTargetId] = useState<DemoPredictorActionId | null>(
-    null,
-  );
-  const openedItem = catalogItems.find((item) => item.id === openedTargetId) ?? null;
+  const predictor = useDemoPredictor();
+  const runtime = useDemoPredictorRuntime();
+  const openedItem =
+    catalogItems.find((item) => item.id === runtime.openedTargetId) ?? null;
+  const sessionClicks = predictor.metrics.click.total;
+  const sessionRunning = runtime.sessionStatus === 'running';
+
+  const sessionSummary = (() => {
+    if (runtime.sessionStatus === 'idle') {
+      return 'Сессия ещё не начата. Нажми Start session, затем работай с карточками.';
+    }
+
+    if (runtime.sessionStatus === 'running') {
+      return 'Сессия активна. Метрики считаются только для текущего прогона с момента Start session.';
+    }
+
+    return 'Сессия завершена. Метрики заморожены до следующего Start session или Reset session.';
+  })();
 
   return (
     <PageLayout
       title="Каталог"
-      description="Здесь predictor подключен к реальным action ids. Наводи курсор на кнопки, кликай по карточкам и смотри, как обновляются intent и метрики."
+      description="Демо переведено в явный сценарий: сначала запускаешь сессию, потом работаешь с карточками, затем останавливаешь прогон и смотришь итоговые метрики."
     >
       <Card withBorder shadow="xs" radius="md">
-        <Stack gap={4}>
-          <Text fw={600}>Состояние интеграции</Text>
-          <Text size="sm" c="dimmed">
-            Predictor отслеживает кнопки открытия, заранее стреляет `onIntent` и
-            фиксирует реальное действие через `commit`.
-          </Text>
-          <Text size="sm">
-            Последнее открытие: {openedItem ? openedItem.title : 'ещё не было кликов'}
-          </Text>
+        <Stack gap="sm">
+          <Group justify="space-between" align="flex-start">
+            <Stack gap={4}>
+              <Text fw={600}>Сценарий прогона</Text>
+              <Text size="sm" c="dimmed">
+                {sessionSummary}
+              </Text>
+            </Stack>
+            <Badge
+              color={
+                runtime.sessionStatus === 'running'
+                  ? 'green'
+                  : runtime.sessionStatus === 'finished'
+                    ? 'blue'
+                    : 'gray'
+              }
+              variant="light"
+              miw={110}
+              style={{ textAlign: 'center' }}
+            >
+              {runtime.sessionStatus}
+            </Badge>
+          </Group>
+
+          <Group gap="xs">
+            <Button onClick={runtime.startSession} disabled={sessionRunning}>
+              Start session
+            </Button>
+            <Button
+              variant="light"
+              onClick={runtime.finishSession}
+              disabled={!sessionRunning}
+            >
+              Finish session
+            </Button>
+            <Button variant="default" onClick={runtime.resetSession}>
+              Reset session
+            </Button>
+          </Group>
+
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+            <Card withBorder padding="sm" radius="md">
+              <Text size="xs" c="dimmed">
+                started
+              </Text>
+              <Text fw={600}>{formatClock(runtime.startedAt)}</Text>
+            </Card>
+            <Card withBorder padding="sm" radius="md">
+              <Text size="xs" c="dimmed">
+                finished
+              </Text>
+              <Text fw={600}>{formatClock(runtime.finishedAt)}</Text>
+            </Card>
+            <Card withBorder padding="sm" radius="md">
+              <Text size="xs" c="dimmed">
+                clicks in session
+              </Text>
+              <Text fw={600}>{sessionClicks}</Text>
+            </Card>
+            <Card withBorder padding="sm" radius="md">
+              <Text size="xs" c="dimmed">
+                last opened
+              </Text>
+              <Text fw={600}>{openedItem ? openedItem.title : 'ещё нет'}</Text>
+            </Card>
+          </SimpleGrid>
         </Stack>
       </Card>
 
@@ -171,8 +264,11 @@ const CatalogPage = () => {
           <CatalogItemCard
             key={item.id}
             item={item}
-            isOpened={openedTargetId === item.id}
-            onOpen={setOpenedTargetId}
+            isOpened={runtime.openedTargetId === item.id}
+            disabled={!sessionRunning}
+            prefetchedAt={runtime.prefetchedAtByTargetId[item.id] ?? null}
+            onIntent={runtime.markIntent}
+            onOpen={runtime.markOpen}
           />
         ))}
       </SimpleGrid>

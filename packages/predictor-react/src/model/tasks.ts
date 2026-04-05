@@ -1,1 +1,0 @@
-export { generateTask } from '@diplom/predictor-core';
