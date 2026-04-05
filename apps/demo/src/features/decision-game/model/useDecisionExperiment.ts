@@ -2,15 +2,9 @@
 
 import {
   AlarmPolicy,
-  generateTask,
   type AlarmStateSnapshot,
   type AlarmStats,
-  type CandidateDebugLog,
-  type InteractionMode,
-  type Phase,
   type PredictionState,
-  type Target,
-  type TrialTask,
   type TrainingSample,
 } from '@diplom/predictor-core';
 import {
@@ -28,13 +22,22 @@ import {
   DEFAULT_DECISION_EXPERIMENT_TARGETS,
 } from './defaults';
 import { capItems } from './helpers';
+import { generateTask } from './tasks';
 import { useDecisionExperimentHistory } from './useDecisionExperimentHistory';
 import { useDecisionExperimentMetrics } from './useDecisionExperimentMetrics';
 import { useDecisionExperimentPhase1 } from './useDecisionExperimentPhase1';
 import { useDecisionExperimentPhase2 } from './useDecisionExperimentPhase2';
 import { useDecisionExperimentPredictionLoop } from './useDecisionExperimentPredictionLoop';
 import { useDecisionExperimentRuns } from './useDecisionExperimentRuns';
-import type { DecisionExperimentOptions, DecisionExperimentSummary } from './types';
+import type {
+  CandidateDebugLog,
+  DecisionExperimentOptions,
+  DecisionExperimentSummary,
+  InteractionMode,
+  Phase,
+  Target,
+  TrialTask,
+} from './types';
 
 const MAX_DEBUG_LOGS = 500;
 
@@ -485,6 +488,7 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     trainingSamplesCount: trainingSamples.length,
   };
 };
+
 
 
 

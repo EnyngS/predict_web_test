@@ -1,5 +1,6 @@
-import Dexie, { type Table } from 'dexie';
-import type { Phase2Result, Phase2Run, TrainingSample } from '@diplom/predictor-core';
+﻿import Dexie, { type Table } from 'dexie';
+import type { Phase2Result, TrainingSample } from '@diplom/predictor-core';
+import type { Phase2Run } from '../../../features/decision-game/model/types';
 
 export interface ExperimentSession {
   id?: number;
@@ -23,3 +24,4 @@ export class ExperimentDb extends Dexie {
 }
 
 export const experimentDb = new ExperimentDb();
+

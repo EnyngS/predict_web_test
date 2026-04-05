@@ -3,19 +3,21 @@
 import {
   buildTrainingSample,
   toCandidateSamples,
-  type CandidateDebugLog,
-  type InteractionMode,
-  type Phase,
   type PredictionState,
   type RawEvent,
   type TargetLayout,
   type TrainingSample,
-  type TrialTask,
 } from '@diplom/predictor-core';
 import type { EventSourceAdapter } from '@diplom/predictor-react';
 
 import { createEmptyPredictionState } from './defaults';
-import type { DecisionExperimentSummary } from './types';
+import type {
+  CandidateDebugLog,
+  DecisionExperimentSummary,
+  InteractionMode,
+  Phase,
+  TrialTask,
+} from './types';
 
 type BehaviorTrackerApi = {
   clear: () => void;
@@ -220,3 +222,4 @@ export const useDecisionExperimentPhase1 = ({
     recordPhase1Choice,
   };
 };
+

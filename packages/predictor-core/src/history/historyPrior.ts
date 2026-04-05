@@ -1,4 +1,4 @@
-import type { KeyValueStorage } from '../storage/types';
+﻿import type { KeyValueStorage } from '../storage';
 
 export type PageKey = string;
 export type TargetId = string;

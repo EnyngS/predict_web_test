@@ -1,5 +1,5 @@
-import { Card, SimpleGrid, Stack, Text } from '@mantine/core';
-import type { Target } from '@diplom/predictor-core';
+﻿import { Card, SimpleGrid, Stack, Text } from '@mantine/core';
+import type { Target } from '../model/types';
 
 type Props = {
   targets: Target[];
@@ -41,3 +41,4 @@ export const TargetsGrid = ({
     ))}
   </SimpleGrid>
 );
+

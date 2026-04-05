@@ -12,25 +12,28 @@ import {
   computeClickMetrics,
   type AlarmStateSnapshot,
   type AlarmStats,
-  type CandidateDebugLog,
   type ClickOutcome,
-  type InteractionMode,
-  type Phase,
   type Phase2Result,
-  type Phase2Run,
   type PredictionModelState,
   type PredictionState,
   type RawEvent,
-  type Target,
   type TargetLayout,
   type TrainingSample,
-  type TrialTask,
 } from '@diplom/predictor-core';
 import type { EventSourceAdapter } from '@diplom/predictor-react';
 
 import { createEmptyPredictionState } from './defaults';
 import { resolveBasePrediction, toAlarmPhase2Results } from './helpers';
-import type { DecisionExperimentOptions, DecisionExperimentSummary } from './types';
+import type {
+  CandidateDebugLog,
+  DecisionExperimentOptions,
+  DecisionExperimentSummary,
+  InteractionMode,
+  Phase,
+  Phase2Run,
+  Target,
+  TrialTask,
+} from './types';
 
 type BehaviorTrackerApi = {
   clear: () => void;
@@ -367,4 +370,5 @@ export const useDecisionExperimentPhase2 = ({
     recordPhase2Choice,
   };
 };
+
 

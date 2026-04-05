@@ -1,15 +1,15 @@
-import { Badge, Card, Group, Stack, Switch, Text } from '@mantine/core';
+﻿import { Badge, Card, Group, Stack, Switch, Text } from '@mantine/core';
 import type {
   AlarmMetrics,
   AlarmStateSnapshot,
   AlarmStats,
-  CandidateDebugLog,
   ClickMetrics,
   Phase2Result,
   PredictionModelState,
   PredictionState,
   TrainingStats,
 } from '@diplom/predictor-core';
+import type { CandidateDebugLog } from '../model/types';
 
 type Props = {
   modelState: PredictionModelState;
@@ -33,7 +33,7 @@ type Props = {
 };
 
 const formatLastOutcome = (outcome?: Phase2Result) => {
-  if (!outcome) return '¢?"';
+  if (!outcome) return 'Вў?"';
   const parts: string[] = [outcome.type];
   if (outcome.actualTargetId) parts.push(`actual: ${outcome.actualTargetId}`);
   if (outcome.predictedTargetId) parts.push(`predicted: ${outcome.predictedTargetId}`);
@@ -96,7 +96,7 @@ export const DebugPanel = ({
       <Stack gap="xs">
         <Group gap="xs">
           <Text fw={600} size="sm">
-            Статус модели:
+            РЎС‚Р°С‚СѓСЃ РјРѕРґРµР»Рё:
           </Text>
           <Badge color={modelState.status === 'ready' ? 'green' : 'gray'}>
             {modelState.status}
@@ -110,7 +110,7 @@ export const DebugPanel = ({
 
         <Stack gap={2}>
           <Text size="sm" fw={600}>
-            Последнее предсказание:
+            РџРѕСЃР»РµРґРЅРµРµ РїСЂРµРґСЃРєР°Р·Р°РЅРёРµ:
           </Text>
           <Text size="sm">
             {lastPrediction.predictedTargetId
@@ -121,7 +121,7 @@ export const DebugPanel = ({
             history {historyEnabled ? 'on' : 'off'} | top {historyTopLabel} | last click {historyLastClickId ?? '-'}
           </Text>
           <Text size="sm">history overrides {historyOverrideLabel}</Text>
-          <Text size="sm">Последний результат: {formatLastOutcome(lastResult)}</Text>
+          <Text size="sm">РџРѕСЃР»РµРґРЅРёР№ СЂРµР·СѓР»СЊС‚Р°С‚: {formatLastOutcome(lastResult)}</Text>
           <Text size="sm">
             click-time acc: {formatPercent(clickTimeAccuracy)} ({clickMetrics.correct}/{clickMetrics.total})
           </Text>
@@ -196,3 +196,4 @@ export const DebugPanel = ({
     </Card>
   );
 };
+

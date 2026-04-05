@@ -5,12 +5,12 @@ import {
   buildFeaturePack,
   type AlarmStateSnapshot,
   type AlarmStats,
-  type Phase,
   type PredictionModelState,
   type PredictionState,
   type RawEvent,
   type TargetLayout,
 } from '@diplom/predictor-core';
+import type { Phase } from './types';
 
 type BehaviorTrackerApi = {
   getRecentEvents: (windowMs: number, endTimeMs?: number) => RawEvent[];
@@ -167,3 +167,4 @@ export const useDecisionExperimentPredictionLoop = ({
     return () => globalThis.clearInterval(id);
   }, [behaviorTracker, isDev, phase]);
 };
+

@@ -1,4 +1,5 @@
-import type { Phase2Result, Phase2Run, Target, TrainingSample } from '@diplom/predictor-core';
+﻿import type { Phase2Result, TrainingSample } from '@diplom/predictor-core';
+import type { Phase2Run, Target } from '../model/types';
 
 import { experimentDb, type ExperimentSession } from '../../../shared/lib/db/experimentDb';
 

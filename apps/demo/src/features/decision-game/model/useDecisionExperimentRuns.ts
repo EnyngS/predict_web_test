@@ -5,9 +5,8 @@ import {
   computeClickMetrics,
   type ClickOutcome,
   type Phase2Result,
-  type Phase2Run,
-  type RunMetrics,
 } from '@diplom/predictor-core';
+import type { Phase2Run, RunMetrics } from './types';
 
 import { capItems } from './helpers';
 
@@ -188,3 +187,4 @@ export const useDecisionExperimentRuns = () => {
     finalizeCurrentRun,
   };
 };
+

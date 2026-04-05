@@ -1,5 +1,6 @@
-import { Card, Group, Stack, Text } from '@mantine/core';
-import type { AlarmMetrics, Phase2Run } from '@diplom/predictor-core';
+﻿import { Card, Group, Stack, Text } from '@mantine/core';
+import type { AlarmMetrics } from '@diplom/predictor-core';
+import type { Phase2Run } from '../model/types';
 
 type Props = {
   samples: number;
@@ -73,7 +74,7 @@ export const ExperimentSummary = ({
                   </Text>
                   <Stack gap={2} align="flex-end">
                     <Text size="sm" c="dimmed">
-                      click acc {runAccuracy.toFixed(1)}% ‚ precision {(run.metrics.precision * 100).toFixed(1)}% ‚ recall {(run.metrics.recall * 100).toFixed(1)}%
+                      click acc {runAccuracy.toFixed(1)}% вЂљ precision {(run.metrics.precision * 100).toFixed(1)}% вЂљ recall {(run.metrics.recall * 100).toFixed(1)}%
                     </Text>
                     {run.metrics.avgLeadTimeMs !== null ? (
                       <Text size="xs" c="dimmed">
@@ -90,3 +91,4 @@ export const ExperimentSummary = ({
     </Stack>
   </Card>
 );
+

@@ -1,15 +1,17 @@
 ﻿import {
   CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
-  DEBUG_CLICK_LOG_LIMIT,
   MOVE_THROTTLE_MS,
-  PHASE1_TRIALS,
-  PHASE2_TRIALS,
   PREDICTION_INTERVAL_MS,
   SAMPLE_WINDOW_MS,
   type PredictionState,
-  type Target,
 } from '@diplom/predictor-core';
+
+import type { Target } from './types';
+
+const DECISION_GAME_PHASE1_TRIALS = 100;
+const DECISION_GAME_PHASE2_TRIALS = 30;
+const DECISION_GAME_DEBUG_CLICK_LOG_LIMIT = 20;
 
 export const DEFAULT_DECISION_EXPERIMENT_TARGETS: Target[] = 'ABCDEFGHIJ'
   .split('')
@@ -21,10 +23,10 @@ export const DEFAULT_DECISION_EXPERIMENT_TARGETS: Target[] = 'ABCDEFGHIJ'
 export const DEFAULT_DECISION_EXPERIMENT_CONSTANTS = {
   candidateCount: CANDIDATE_COUNT,
   clickPredictionLeadMs: CLICK_PREDICTION_LEAD_MS,
-  debugClickLogLimit: DEBUG_CLICK_LOG_LIMIT,
+  debugClickLogLimit: DECISION_GAME_DEBUG_CLICK_LOG_LIMIT,
   moveThrottleMs: MOVE_THROTTLE_MS,
-  phase1Trials: PHASE1_TRIALS,
-  phase2Trials: PHASE2_TRIALS,
+  phase1Trials: DECISION_GAME_PHASE1_TRIALS,
+  phase2Trials: DECISION_GAME_PHASE2_TRIALS,
   predictionIntervalMs: PREDICTION_INTERVAL_MS,
   sampleWindowMs: SAMPLE_WINDOW_MS,
 };

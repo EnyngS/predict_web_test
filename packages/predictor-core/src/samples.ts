@@ -1,5 +1,5 @@
-import { CANDIDATE_COUNT, SAMPLE_WINDOW_MS } from './constants';
-import { extractFeatures } from './features';
+﻿import { CANDIDATE_COUNT } from './constants';
+import { extractFeatures } from './heuristic';
 import type { FeaturePack, TargetLayout, TrainingSample } from './types';
 
 export const buildFeaturePack = (
@@ -28,5 +28,3 @@ export const buildTrainingSample = (
     labelTargetId: targetId,
   };
 };
-
-export const SAMPLE_WINDOW = SAMPLE_WINDOW_MS;

@@ -1,11 +1,11 @@
-import { Badge, Button, Card, Collapse, Divider, Group, Stack, Text } from '@mantine/core';
+﻿import { Badge, Button, Card, Collapse, Divider, Group, Stack, Text } from '@mantine/core';
 import { useMemo, useState, type CSSProperties } from 'react';
 import type {
   ClickOutcome,
   Phase2Result,
-  RunMetrics,
   TrainingEpochLog,
 } from '@diplom/predictor-core';
+import type { RunMetrics } from '../model/types';
 import { Histogram, LineChart } from '../../../shared/ui/charts';
 
 type PrecisionRecallPoint = { threshold: number; precision: number; recall: number };
@@ -332,3 +332,4 @@ export const DiagnosticsPanel = ({
     </Card>
   );
 };
+

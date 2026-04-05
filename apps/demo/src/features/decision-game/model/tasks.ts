@@ -1,9 +1,9 @@
-import type { Target, TrialOption, TrialTask } from './types';
+﻿import type { Target, TrialOption, TrialTask } from './types';
 
-const rotate = <T>(arr: T[], offset: number): T[] => {
-  if (!arr.length) return arr;
-  const shift = ((offset % arr.length) + arr.length) % arr.length;
-  return [...arr.slice(shift), ...arr.slice(0, shift)];
+const rotate = <T,>(items: T[], offset: number): T[] => {
+  if (!items.length) return items;
+  const shift = ((offset % items.length) + items.length) % items.length;
+  return [...items.slice(shift), ...items.slice(0, shift)];
 };
 
 const seededInt = (seed: number, min: number, max: number) => {
@@ -45,16 +45,16 @@ const makeArithmeticTask = (targets: Target[], index: number): TrialTask => {
     right = seededInt(seed * 13, 2, 10);
   }
 
-  const result = op === '+'
-    ? left + right
-    : op === '-'
-      ? left - right
-      : left * right;
+  const result =
+    op === '+' ? left + right : op === '-' ? left - right : left * right;
   const numericOptions = buildNumericOptions(result, targets.length, seed);
   const orderedTargets = rotate(targets, seed);
   const options: TrialOption[] = orderedTargets.map((target, idx) => ({
     targetId: target.id,
-    label: numericOptions[idx] !== undefined ? String(numericOptions[idx]) : String(result),
+    label:
+      numericOptions[idx] !== undefined
+        ? String(numericOptions[idx])
+        : String(result),
     isCorrect: numericOptions[idx] === result,
   }));
 
@@ -88,7 +88,7 @@ const makeComparisonTask = (targets: Target[], index: number): TrialTask => {
   };
 };
 
-export const generateTask = (targets: Target[], index: number = 0): TrialTask => {
+export const generateTask = (targets: Target[], index = 0): TrialTask => {
   if (!targets.length) {
     return {
       prompt: 'Нет вариантов',

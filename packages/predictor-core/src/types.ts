@@ -1,11 +1,4 @@
-export type Phase = 'idle' | 'phase1' | 'training' | 'phase2' | 'finished';
-
-export interface Target {
-  id: string;
-  title: string;
-}
-
-export interface RectLike {
+﻿export interface RectLike {
   left: number;
   right: number;
   top: number;
@@ -100,14 +93,6 @@ export interface Phase2Result {
   leadTimeMs?: number;
 }
 
-export interface AlarmEvent {
-  id: string;
-  tAlarm: number;
-  predictedTargetId: string;
-  candidateTargetIds: string[];
-  confidence: number;
-}
-
 export interface AlarmMetrics {
   tp: number;
   fp: number;
@@ -128,39 +113,4 @@ export interface TrainingStats {
   valCount: number;
   outputSize: number;
   featureSize: number;
-}
-
-export type InteractionMode = 'random' | 'task';
-
-export interface TrialOption {
-  targetId: string;
-  label: string;
-  isCorrect?: boolean;
-}
-
-export interface TrialTask {
-  prompt: string;
-  options: TrialOption[];
-  correctTargetId: string;
-}
-
-export interface Phase2Run {
-  runId: string;
-  startedAt: number;
-  finishedAt?: number;
-  outcomes: Phase2Result[];
-  metrics: AlarmMetrics;
-  clickMetrics: ClickMetrics;
-}
-
-export interface CandidateDebugLog {
-  t: number;
-  candidateTargetIds: string[];
-  labelTargetId: string;
-  labelIndex: number;
-  labelInCandidates: boolean;
-  top1TargetId?: string;
-  top1Prob: number | null;
-  top2Prob: number | null;
-  margin: number | null;
 }

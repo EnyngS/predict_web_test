@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   AlarmMetrics,
   CandidateTrainingSample,
   ClickMetrics,
@@ -22,17 +22,6 @@ export interface ClickOutcome {
   confidence: number | null;
   isCorrect: boolean;
   leadMs?: number | null;
-}
-
-export interface RunMetrics {
-  runId: number;
-  startedAt: number;
-  finishedAt?: number;
-  accuracy: number;
-  precision?: number;
-  recall?: number;
-  avgLeadMs?: number;
-  outcomesCount: number;
 }
 
 export interface PredictorRuntimeMetrics {

@@ -1,11 +1,10 @@
-import type { FeaturePack, RawEvent, TargetLayout } from './types';
+﻿import type { FeaturePack, RawEvent, TargetLayout } from '../types';
 
-// Number of non-candidate features produced by extractFeatures.
 export const FEATURE_BASE_SIZE = 2 + 1 + 1 + 1 + 1 + 3 + 3 + 1;
 
-const clampArray = (arr: number[], length: number, fill = 1) => {
-  if (arr.length >= length) return arr.slice(0, length);
-  return [...arr, ...Array(length - arr.length).fill(fill)];
+const clampArray = (values: number[], length: number, fill = 1) => {
+  if (values.length >= length) return values.slice(0, length);
+  return [...values, ...Array(length - values.length).fill(fill)];
 };
 
 const distance = (aX: number, aY: number, bX: number, bY: number) => {
@@ -38,7 +37,11 @@ const buildCandidateList = (
   return scored.slice(0, candidateCount).map((item) => item.id);
 };
 
-const findHoveredTarget = (layouts: TargetLayout[], clientX: number, clientY: number) =>
+const findHoveredTarget = (
+  layouts: TargetLayout[],
+  clientX: number,
+  clientY: number,
+) =>
   layouts.find(
     (layout) =>
       clientX >= layout.rect.left &&
@@ -71,6 +74,7 @@ export const extractFeatures = (
     const curr = moves[i];
     const dt = curr.t - prev.t;
     if (dt <= 0) continue;
+
     const dist = distance(curr.x, curr.y, prev.x, prev.y);
     const speed = dist / (dt / 1000);
     pathLength += dist;
@@ -133,21 +137,19 @@ export const extractFeatures = (
     return layout ? distance(last.x, last.y, layout.centerX, layout.centerY) : 1;
   });
 
-  const features: number[] = [
-    last.x,
-    last.y,
-    speedMean,
-    speedMax,
-    pathLength,
-    minDist,
-    ...distTop3,
-    ...hoverTop,
-    hoverCount,
-    ...candidateDistances,
-  ];
-
   return {
-    features,
+    features: [
+      last.x,
+      last.y,
+      speedMean,
+      speedMax,
+      pathLength,
+      minDist,
+      ...distTop3,
+      ...hoverTop,
+      hoverCount,
+      ...candidateDistances,
+    ],
     candidateTargetIds: candidates,
   };
 };
