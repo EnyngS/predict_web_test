@@ -2,7 +2,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import type {
   ClickOutcome,
-  Phase2Result,
+  AlarmOutcome,
   TrainingEpochLog,
 } from '@diplom/predictor-core';
 import type { RunMetrics } from '../model/types';
@@ -13,7 +13,7 @@ type PrecisionRecallPoint = { threshold: number; precision: number; recall: numb
 type Props = {
   trainingHistory: TrainingEpochLog[];
   runMetrics: RunMetrics[];
-  phase2Results: Phase2Result[];
+  phase2Results: AlarmOutcome[];
   clickOutcomes: ClickOutcome[];
   precisionRecallByThreshold: PrecisionRecallPoint[];
   onClear?: () => void;

@@ -58,6 +58,17 @@ export interface ComponentPrediction {
   confidence: number | null;
 }
 
+export interface HistoryPrediction extends ComponentPrediction {
+  support: number;
+  depthUsed: number;
+  effectiveDepth: number;
+  observationCount: number;
+  warmupWeight: number;
+  context: string[];
+  nodeCount: number;
+  topCandidates: Array<{ id: string; score: number }>;
+}
+
 export interface RankedCandidateScore {
   id: string;
   score: number;
@@ -73,7 +84,11 @@ export interface PredictionSnapshot {
   candidateTargetIds: string[];
   rankedCandidates: RankedCandidateScore[];
   mouse: ComponentPrediction;
-  history: ComponentPrediction;
+  history: HistoryPrediction;
+  blend: {
+    mouseWeight: number;
+    historyWeight: number;
+  };
 }
 
 export interface HybridStrategyOptions {
@@ -81,10 +96,10 @@ export interface HybridStrategyOptions {
   historyWeight?: number;
 }
 
-export type Phase2OutcomeType = 'TP' | 'FP' | 'FN';
+export type AlarmOutcomeType = 'TP' | 'FP' | 'FN';
 
-export interface Phase2Result {
-  type: Phase2OutcomeType;
+export interface AlarmOutcome {
+  type: AlarmOutcomeType;
   tAlarm?: number;
   tClick?: number;
   actualTargetId?: string;

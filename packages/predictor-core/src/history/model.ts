@@ -1,10 +1,10 @@
-﻿import { normalizeScores, type ScoreRecord } from '../_shared/scoring';
-import type { HistoryPrior } from './historyPrior';
+﻿import type { HistoryPrior } from './historyPrior';
+import type { HistoryScoreResult } from './types';
 
 export const scoreHistoryPrediction = (
-  historyPrior: Pick<HistoryPrior, 'getScores'> | null | undefined,
+  historyPrior: Pick<HistoryPrior, 'scoreCandidates'> | null | undefined,
   candidateIds: string[],
-): ScoreRecord | null => {
+): HistoryScoreResult | null => {
   if (!historyPrior || !candidateIds.length) return null;
-  return normalizeScores(candidateIds, historyPrior.getScores(candidateIds).scores);
+  return historyPrior.scoreCandidates(candidateIds);
 };

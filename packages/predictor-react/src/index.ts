@@ -8,7 +8,6 @@ export {
 export { createPredictorContext } from './context/createPredictorContext';
 export { definePredictorActionIds } from './definePredictorActionIds';
 export { useBehaviorTracker } from './hooks/useBehaviorTracker';
-export { usePredictionModel } from './hooks/usePredictionModel';
 export {
   usePredictor,
   type PredictorActionConfig,

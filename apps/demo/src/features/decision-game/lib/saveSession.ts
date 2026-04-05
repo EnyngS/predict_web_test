@@ -1,4 +1,4 @@
-﻿import type { Phase2Result, TrainingSample } from '@diplom/predictor-core';
+﻿import type { AlarmOutcome, TrainingSample } from '@diplom/predictor-core';
 import type { Phase2Run, Target } from '../model/types';
 
 import { experimentDb, type ExperimentSession } from '../../../shared/lib/db/experimentDb';
@@ -7,7 +7,7 @@ export const saveSession = async (params: {
   startedAt: number;
   finishedAt: number;
   samples: TrainingSample[];
-  results: Phase2Result[];
+  results: AlarmOutcome[];
   runs?: Phase2Run[];
   targets: Target[];
 }): Promise<number | undefined> => {

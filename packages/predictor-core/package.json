@@ -28,7 +28,8 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "test": "node test/vmmHistoryModel.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.4",

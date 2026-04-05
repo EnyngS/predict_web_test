@@ -2,7 +2,7 @@
   AlarmMetrics,
   ClickMetrics,
   KeyValueStorage,
-  Phase2Result,
+  AlarmOutcome,
   TrainingSample,
 } from '@diplom/predictor-core';
 import type { EventSourceAdapter } from '@diplom/predictor-react';
@@ -32,7 +32,7 @@ export interface Phase2Run {
   runId: string;
   startedAt: number;
   finishedAt?: number;
-  outcomes: Phase2Result[];
+  outcomes: AlarmOutcome[];
   metrics: AlarmMetrics;
   clickMetrics: ClickMetrics;
 }
@@ -64,7 +64,7 @@ export type DecisionExperimentSavePayload = {
   startedAt: number;
   finishedAt: number;
   samples: TrainingSample[];
-  results: Phase2Result[];
+  results: AlarmOutcome[];
   runs?: Phase2Run[];
   targets: Target[];
 };

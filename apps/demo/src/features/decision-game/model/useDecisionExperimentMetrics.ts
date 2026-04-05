@@ -4,11 +4,11 @@ import {
   computeAlarmMetrics,
   computeClickMetrics,
   type ClickOutcome,
-  type Phase2Result,
+  type AlarmOutcome,
 } from '@diplom/predictor-core';
 
 export const useDecisionExperimentMetrics = (
-  phase2Results: Phase2Result[],
+  phase2Results: AlarmOutcome[],
   clickOutcomes: ClickOutcome[],
 ) => {
   const alarmMetrics = useMemo(
@@ -26,11 +26,11 @@ export const useDecisionExperimentMetrics = (
       phase2Results.filter((item) => item.type === 'TP').length +
       phase2Results.filter((item) => item.type === 'FN').length;
     const tpWithConfidence = phase2Results.filter(
-      (item): item is Phase2Result & { confidence: number } =>
+      (item): item is AlarmOutcome & { confidence: number } =>
         item.type === 'TP' && typeof item.confidence === 'number',
     );
     const fpWithConfidence = phase2Results.filter(
-      (item): item is Phase2Result & { confidence: number } =>
+      (item): item is AlarmOutcome & { confidence: number } =>
         item.type === 'FP' && typeof item.confidence === 'number',
     );
 

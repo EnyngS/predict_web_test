@@ -1,22 +1,22 @@
-import { useCallback, useMemo, useState } from 'react';
+﻿import { useCallback, useMemo, useState } from 'react';
 
 import {
   DEFAULT_VALIDATION_SPLIT,
   PredictionModel,
+  type CandidateTrainingSample,
   type KeyValueStorage,
   type PredictionModelState,
-  type CandidateTrainingSample,
   type TrainingEpochLog,
   type TrainingStats,
 } from '@diplom/predictor-core';
 
-type UsePredictionModelOptions = {
+type UseExperimentPredictionModelOptions = {
   storage?: KeyValueStorage;
   storageKey?: string;
   model?: PredictionModel;
 };
 
-export const usePredictionModel = (options?: UsePredictionModelOptions) => {
+export const useExperimentPredictionModel = (options?: UseExperimentPredictionModelOptions) => {
   const model = useMemo(
     () =>
       options?.model ??

@@ -2,7 +2,7 @@
   AlarmMetrics,
   CandidateTrainingSample,
   ClickMetrics,
-  Phase2Result,
+  AlarmOutcome,
   TrainingSample,
 } from './types';
 
@@ -48,7 +48,7 @@ export const toCandidateSamples = (
     })
     .filter(Boolean) as CandidateTrainingSample[];
 
-export const computeAlarmMetrics = (outcomes: Phase2Result[]): AlarmMetrics => {
+export const computeAlarmMetrics = (outcomes: AlarmOutcome[]): AlarmMetrics => {
   const tp = outcomes.filter((item) => item.type === 'TP').length;
   const fp = outcomes.filter((item) => item.type === 'FP').length;
   const fn = outcomes.filter((item) => item.type === 'FN').length;

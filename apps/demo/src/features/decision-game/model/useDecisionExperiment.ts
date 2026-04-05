@@ -11,9 +11,9 @@ import {
   createBrowserStorage,
   createWindowEventAdapter,
   useBehaviorTracker,
-  usePredictionModel,
   useTargetsLayout,
 } from '@diplom/predictor-react';
+import { useExperimentPredictionModel } from './useExperimentPredictionModel';
 
 import {
   createEmptyPredictionState,
@@ -94,7 +94,7 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     trainingHistory,
     trainingStats,
     resetTrainingHistory,
-  } = usePredictionModel({ storage: modelStorage });
+  } = useExperimentPredictionModel({ storage: modelStorage });
   const alarmPolicy = useMemo(() => new AlarmPolicy(), []);
   const {
     historyEnabled,
@@ -488,6 +488,7 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     trainingSamplesCount: trainingSamples.length,
   };
 };
+
 
 
 

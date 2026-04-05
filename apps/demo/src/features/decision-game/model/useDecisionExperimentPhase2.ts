@@ -13,7 +13,7 @@ import {
   type AlarmStateSnapshot,
   type AlarmStats,
   type ClickOutcome,
-  type Phase2Result,
+  type AlarmOutcome,
   type PredictionModelState,
   type PredictionState,
   type RawEvent,
@@ -23,7 +23,7 @@ import {
 import type { EventSourceAdapter } from '@diplom/predictor-react';
 
 import { createEmptyPredictionState } from './defaults';
-import { resolveBasePrediction, toAlarmPhase2Results } from './helpers';
+import { resolveBasePrediction, toAlarmOutcomes } from './helpers';
 import type {
   CandidateDebugLog,
   DecisionExperimentOptions,
@@ -69,13 +69,13 @@ type UseDecisionExperimentPhase2Params = {
     confidence: number | null;
   };
   recordHistoryClick: (targetId: string) => void;
-  getOutcomes: () => Phase2Result[];
-  setOutcomes: (nextOutcomes: Phase2Result[]) => Phase2Result[];
+  getOutcomes: () => AlarmOutcome[];
+  setOutcomes: (nextOutcomes: AlarmOutcome[]) => AlarmOutcome[];
   pushClickOutcome: (outcome: ClickOutcome) => ClickOutcome[];
   startRun: () => string;
   finalizeCurrentRun: (params: {
     finishedAt: number;
-    outcomes: Phase2Result[];
+    outcomes: AlarmOutcome[];
     clicks: ClickOutcome[];
   }) => {
     updatedRuns: Phase2Run[];
@@ -139,7 +139,7 @@ export const useDecisionExperimentPhase2 = ({
   nextTask,
 }: UseDecisionExperimentPhase2Params) => {
   const finalizeOutcomes = useCallback(
-    (forceExpire = false, baseOutcomes?: Phase2Result[]) => {
+    (forceExpire = false, baseOutcomes?: AlarmOutcome[]) => {
       const now = Date.now();
       const expiredAlarm = alarmPolicy.flush(now, forceExpire);
       setAlarmState(alarmPolicy.getState(now));
@@ -157,14 +157,14 @@ export const useDecisionExperimentPhase2 = ({
           tAlarm: expiredAlarm.firedAt,
           predictedTargetId: expiredAlarm.targetId,
           confidence: expiredAlarm.confidence,
-        } as Phase2Result,
+        } as AlarmOutcome,
       ]);
     },
     [alarmPolicy, getOutcomes, setAlarmState, setAlarmStats, setOutcomes],
   );
 
   const finishExperiment = useCallback(
-    async (results: Phase2Result[], clicks: ClickOutcome[]) => {
+    async (results: AlarmOutcome[], clicks: ClickOutcome[]) => {
       behaviorTracker.stop();
       const now = Date.now();
       const alarmMetrics = computeAlarmMetrics(results);
@@ -286,7 +286,7 @@ export const useDecisionExperimentPhase2 = ({
       setAlarmState(alarmClick.state);
       setAlarmStats(alarmClick.stats);
 
-      const { outcomes: alarmOutcomes, leadMs } = toAlarmPhase2Results(
+      const { outcomes: alarmOutcomes, leadMs } = toAlarmOutcomes(
         targetId,
         tClick,
         alarmClick,

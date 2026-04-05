@@ -1,0 +1,112 @@
+﻿import { EventBuffer } from '../events/eventBuffer';
+import { EVENTS_MAX_BUFFER_MS, EVENTS_MAX_BUFFER_SIZE } from '../constants';
+import type { RawEvent } from '../types';
+import type { EventSourceAdapter, PointerSourceEvent } from './windowEventAdapter';
+
+type BehaviorTrackerOptions = {
+  throttleMs: number;
+  eventSource: EventSourceAdapter;
+  maxBufferMs?: number;
+  maxBufferSize?: number;
+};
+
+export class BehaviorTracker {
+  private readonly eventBuffer: EventBuffer;
+  private stopTracking?: () => void;
+  private isTracking = false;
+  private lastMoveTimestamp = 0;
+  private readonly options: Required<BehaviorTrackerOptions>;
+
+  constructor(options: BehaviorTrackerOptions) {
+    this.options = {
+      maxBufferMs: options.maxBufferMs ?? EVENTS_MAX_BUFFER_MS,
+      maxBufferSize: options.maxBufferSize ?? EVENTS_MAX_BUFFER_SIZE,
+      throttleMs: options.throttleMs,
+      eventSource: options.eventSource,
+    };
+    this.eventBuffer = new EventBuffer({
+      maxBufferMs: this.options.maxBufferMs,
+      maxBufferSize: this.options.maxBufferSize,
+    });
+  }
+
+  start() {
+    if (this.isTracking) return;
+
+    this.isTracking = true;
+    this.stopTracking = this.options.eventSource.start({
+      onMove: (event) => this.handleMove(event),
+      onClick: (event) => this.handleClick(event),
+    });
+  }
+
+  stop() {
+    if (!this.isTracking) return;
+
+    this.stopTracking?.();
+    this.stopTracking = undefined;
+    this.isTracking = false;
+  }
+
+  clear() {
+    this.eventBuffer.clear();
+  }
+
+  getRecentEvents(
+    windowMs: number,
+    endTimeMs: number = this.options.eventSource.now(),
+  ): RawEvent[] {
+    return this.eventBuffer.getRecentEvents(windowMs, endTimeMs);
+  }
+
+  getStats(windowMs: number) {
+    const recent = this.getRecentEvents(windowMs);
+    const moves = recent.filter((event) => event.type === 'move').length;
+    const movePerSec = windowMs > 0 ? (moves * 1000) / windowMs : 0;
+
+    return {
+      total: this.eventBuffer.size,
+      movePerSec,
+    };
+  }
+
+  destroy() {
+    this.stop();
+    this.clear();
+  }
+
+  private handleMove(event: PointerSourceEvent) {
+    const now = event.timestamp ?? this.options.eventSource.now();
+    if (now - this.lastMoveTimestamp < this.options.throttleMs) return;
+
+    this.lastMoveTimestamp = now;
+    this.pushEvent(event, 'move', now);
+  }
+
+  private handleClick(event: PointerSourceEvent) {
+    const now = event.timestamp ?? this.options.eventSource.now();
+    this.pushEvent(event, 'click', now);
+  }
+
+  private pushEvent(
+    event: PointerSourceEvent,
+    type: RawEvent['type'],
+    timestamp: number,
+  ) {
+    const { width, height } = this.options.eventSource.getViewportSize();
+    const safeWidth = width || 1;
+    const safeHeight = height || 1;
+    const x = Math.min(Math.max(event.clientX / safeWidth, 0), 1);
+    const y = Math.min(Math.max(event.clientY / safeHeight, 0), 1);
+
+    this.eventBuffer.push({
+      t: timestamp,
+      type,
+      x,
+      y,
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
+  }
+}
+

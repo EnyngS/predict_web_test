@@ -1,6 +1,6 @@
 ﻿import type {
   AlarmClickResult,
-  Phase2Result,
+  AlarmOutcome,
 } from '@diplom/predictor-core';
 
 export const capItems = <T,>(items: T[], limit: number) =>
@@ -62,11 +62,11 @@ export const resolveBasePrediction = ({
   };
 };
 
-export const toAlarmPhase2Results = (
+export const toAlarmOutcomes = (
   targetId: string,
   tClick: number,
   result: AlarmClickResult,
-): { outcomes: Phase2Result[]; leadMs: number | null } => {
+): { outcomes: AlarmOutcome[]; leadMs: number | null } => {
   let leadMs: number | null = null;
 
   return {
@@ -81,7 +81,7 @@ export const toAlarmPhase2Results = (
           predictedTargetId: outcome.alarm.targetId,
           confidence: outcome.alarm.confidence,
           leadTimeMs: outcome.leadTimeMs,
-        } as Phase2Result;
+        } as AlarmOutcome;
       }
 
       if (outcome.type === 'FP') {
@@ -91,14 +91,14 @@ export const toAlarmPhase2Results = (
           tClick: outcome.tClick,
           predictedTargetId: outcome.alarm.targetId,
           confidence: outcome.alarm.confidence,
-        } as Phase2Result;
+        } as AlarmOutcome;
       }
 
       return {
         type: 'FN',
         tClick,
         actualTargetId: targetId,
-      } as Phase2Result;
+      } as AlarmOutcome;
     }),
     leadMs,
   };

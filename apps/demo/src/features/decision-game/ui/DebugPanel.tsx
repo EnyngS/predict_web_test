@@ -4,7 +4,7 @@ import type {
   AlarmStateSnapshot,
   AlarmStats,
   ClickMetrics,
-  Phase2Result,
+  AlarmOutcome,
   PredictionModelState,
   PredictionState,
   TrainingStats,
@@ -14,7 +14,7 @@ import type { CandidateDebugLog } from '../model/types';
 type Props = {
   modelState: PredictionModelState;
   lastPrediction: PredictionState;
-  lastResult?: Phase2Result;
+  lastResult?: AlarmOutcome;
   clickTimeAccuracy: number;
   alarmMetrics: AlarmMetrics;
   alarmState: AlarmStateSnapshot;
@@ -32,7 +32,7 @@ type Props = {
   historyTotalTicks: number;
 };
 
-const formatLastOutcome = (outcome?: Phase2Result) => {
+const formatLastOutcome = (outcome?: AlarmOutcome) => {
   if (!outcome) return 'Вў?"';
   const parts: string[] = [outcome.type];
   if (outcome.actualTargetId) parts.push(`actual: ${outcome.actualTargetId}`);

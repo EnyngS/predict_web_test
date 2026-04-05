@@ -21,11 +21,15 @@ const formatClock = (value: number | null) =>
         second: '2-digit',
       }).format(value);
 
+const formatContext = (context: string[]) =>
+  context.length ? context.join(' -> ') : 'empty';
+
 export const PredictorRuntimePanel = () => {
   const predictor = useDemoPredictor();
   const runtime = useDemoPredictorRuntime();
   const currentPrediction = predictor.prediction.predictedTargetId ?? 'none';
   const confidence = predictor.prediction.confidence ?? 0;
+  const history = predictor.prediction.history;
   const metricsScope =
     runtime.sessionStatus === 'running'
       ? 'Metrics are being collected for the active session.'
@@ -119,7 +123,8 @@ export const PredictorRuntimePanel = () => {
           </Group>
           <Progress value={percent(confidence)} />
           <Text size="xs" c="dimmed">
-            source: {predictor.prediction.source}, confidence: {confidence.toFixed(2)}
+            source: {predictor.prediction.source}, confidence: {confidence.toFixed(2)}, blend m/h:{' '}
+            {predictor.prediction.blend.mouseWeight.toFixed(2)} / {predictor.prediction.blend.historyWeight.toFixed(2)}
           </Text>
         </Stack>
 
@@ -154,9 +159,19 @@ export const PredictorRuntimePanel = () => {
           <Card withBorder padding="sm" radius="md">
             <Stack gap={4}>
               <Text fw={600} size="sm">
-                History
+                History model
               </Text>
               <Text size="sm">last action: {predictor.historyLastTargetId ?? 'none'}</Text>
+              <Text size="sm">context: {formatContext(history.context)}</Text>
+              <Text size="sm">
+                depth used/effective: {history.depthUsed}/{history.effectiveDepth}
+              </Text>
+              <Text size="sm">
+                observations: {history.observationCount}, nodes: {history.nodeCount}
+              </Text>
+              <Text size="sm">
+                support: {history.support.toFixed(2)}, warmup weight: {history.warmupWeight.toFixed(2)}
+              </Text>
               <Text size="sm">
                 override rate: {predictor.metrics.history.overrideRate.toFixed(2)}
               </Text>
@@ -166,11 +181,29 @@ export const PredictorRuntimePanel = () => {
           <Card withBorder padding="sm" radius="md">
             <Stack gap={4}>
               <Text fw={600} size="sm">
-                Ranked candidates
+                History top candidates
               </Text>
-              {predictor.prediction.rankedCandidates.slice(0, 3).map((item) => (
+              {history.topCandidates.map((item) => (
                 <Text key={item.id} size="sm">
                   {item.id}: {item.score.toFixed(2)}
+                </Text>
+              ))}
+              {!history.topCandidates.length ? (
+                <Text size="sm" c="dimmed">
+                  no history signal yet
+                </Text>
+              ) : null}
+            </Stack>
+          </Card>
+
+          <Card withBorder padding="sm" radius="md" style={{ gridColumn: '1 / -1' }}>
+            <Stack gap={4}>
+              <Text fw={600} size="sm">
+                Ranked candidates
+              </Text>
+              {predictor.prediction.rankedCandidates.slice(0, 5).map((item) => (
+                <Text key={item.id} size="sm">
+                  {item.id}: total {item.score.toFixed(2)} | mouse {item.mouseScore?.toFixed(2) ?? '0.00'} | history {item.historyScore?.toFixed(2) ?? '0.00'}
                 </Text>
               ))}
               {!predictor.prediction.rankedCandidates.length ? (

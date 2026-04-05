@@ -4,7 +4,7 @@ import {
   computeAlarmMetrics,
   computeClickMetrics,
   type ClickOutcome,
-  type Phase2Result,
+  type AlarmOutcome,
 } from '@diplom/predictor-core';
 import type { Phase2Run, RunMetrics } from './types';
 
@@ -15,10 +15,10 @@ const MAX_DIAGNOSTIC_ITEMS = 500;
 export const useDecisionExperimentRuns = () => {
   const [phase2Runs, setPhase2Runs] = useState<Phase2Run[]>([]);
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
-  const [phase2Results, setPhase2Results] = useState<Phase2Result[]>([]);
+  const [phase2Results, setPhase2Results] = useState<AlarmOutcome[]>([]);
   const [clickOutcomes, setClickOutcomes] = useState<ClickOutcome[]>([]);
   const runSequenceRef = useRef(0);
-  const outcomesRef = useRef<Phase2Result[]>([]);
+  const outcomesRef = useRef<AlarmOutcome[]>([]);
   const clickOutcomesRef = useRef<ClickOutcome[]>([]);
 
   const clearRunData = useCallback(() => {
@@ -41,7 +41,7 @@ export const useDecisionExperimentRuns = () => {
   );
 
   const setOutcomes = useCallback(
-    (nextOutcomes: Phase2Result[]) => {
+    (nextOutcomes: AlarmOutcome[]) => {
       const capped = capItems(nextOutcomes, MAX_DIAGNOSTIC_ITEMS);
       outcomesRef.current = capped;
       setPhase2Results(capped);
@@ -114,7 +114,7 @@ export const useDecisionExperimentRuns = () => {
       clicks,
     }: {
       finishedAt: number;
-      outcomes: Phase2Result[];
+      outcomes: AlarmOutcome[];
       clicks: ClickOutcome[];
     }) => {
       const alarmMetrics = computeAlarmMetrics(outcomes);
