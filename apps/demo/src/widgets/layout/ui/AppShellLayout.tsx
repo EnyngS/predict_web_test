@@ -1,8 +1,8 @@
-import type { PropsWithChildren } from 'react';
+﻿import type { PropsWithChildren } from 'react';
 import { AppShell, Container } from '@mantine/core';
 
 import { Header } from '../../header/ui/Header';
-import { Sidebar } from '../../sidebar/ui/Sidebar';
+import Sidebar from '../../sidebar/ui/Sidebar';
 
 export const AppShellLayout = ({ children }: PropsWithChildren) => (
   <AppShell

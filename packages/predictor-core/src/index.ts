@@ -4,6 +4,7 @@ export * from './constants';
 export * from './events/eventBuffer';
 export * from './heuristic';
 export * from './history';
+export * from './history-neural';
 export * from './metrics';
 export * from './predictionModel';
 export * from './runtime';

@@ -3,7 +3,6 @@
   Button,
   Card,
   Group,
-  Progress,
   SimpleGrid,
   Stack,
   Text,
@@ -12,209 +11,344 @@
 import { useDemoPredictor, useDemoPredictorRuntime } from '../model/context';
 
 const percent = (value: number) => Math.round(value * 100);
+
 const formatClock = (value: number | null) =>
   value === null
-    ? 'n/a'
+    ? 'н/д'
     : new Intl.DateTimeFormat('ru-RU', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
       }).format(value);
 
-const formatContext = (context: string[]) =>
-  context.length ? context.join(' -> ') : 'empty';
+const formatLead = (value: number | null) =>
+  value === null ? 'н/д' : `${Math.round(value)} мс`;
 
-export const PredictorRuntimePanel = () => {
+const formatContext = (context: string[]) =>
+  context.length ? context.join(' -> ') : 'пусто';
+
+const formatSourceLabel = (source: string) => {
+  switch (source) {
+    case 'mouse':
+      return 'мышь';
+    case 'history-prior':
+      return 'история prior';
+    case 'history-neural':
+      return 'история neural';
+    case 'hybrid-prior':
+      return 'гибрид prior';
+    case 'hybrid-neural':
+      return 'гибрид neural';
+    default:
+      return 'нет сигнала';
+  }
+};
+
+const formatStrategyLabel = (strategy: string) => {
+  switch (strategy) {
+    case 'mouse':
+      return 'мышь';
+    case 'history-prior':
+      return 'история prior';
+    case 'history-neural':
+      return 'история neural';
+    case 'hybrid-prior':
+      return 'гибрид prior';
+    case 'hybrid-neural':
+      return 'гибрид neural';
+    case 'history':
+      return 'история';
+    case 'hybrid':
+      return 'гибрид';
+    default:
+      return strategy;
+  }
+};
+
+const formatSessionStatus = (status: string) => {
+  switch (status) {
+    case 'idle':
+      return 'ожидание';
+    case 'running':
+      return 'активна';
+    case 'finished':
+      return 'завершена';
+    default:
+      return status;
+  }
+};
+
+const explainSource = (item: {
+  source: string;
+  mouseTargetId: string | null;
+  mouseConfidence: number | null;
+  historyTargetId: string | null;
+  historyConfidence: number | null;
+  historyWeight: number;
+}) => {
+  if (item.source === 'mouse') {
+    return `Итог взят из эвристики мыши: ${item.mouseTargetId ?? 'нет'} (${(item.mouseConfidence ?? 0).toFixed(2)}).`;
+  }
+
+  if (item.source === 'history-prior' || item.source === 'history-neural') {
+    return `Итог взят из истории: ${item.historyTargetId ?? 'нет'} (${(item.historyConfidence ?? 0).toFixed(2)}).`;
+  }
+
+  if (item.source === 'hybrid-prior' || item.source === 'hybrid-neural') {
+    return `Итог смешан: mouse ${item.mouseTargetId ?? 'нет'}, history ${item.historyTargetId ?? 'нет'}, вес history ${item.historyWeight.toFixed(2)}.`;
+  }
+
+  return 'Надёжного сигнала не было.';
+};
+
+const StatCard = ({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) => (
+  <Card withBorder padding="sm" radius="md">
+    <Text size="xs" c="dimmed">
+      {label}
+    </Text>
+    <Text fw={700}>{value}</Text>
+    {hint ? (
+      <Text size="xs" c="dimmed" mt={4}>
+        {hint}
+      </Text>
+    ) : null}
+  </Card>
+);
+
+const strategyButtons = [
+  { value: 'mouse', label: 'мышь' },
+  { value: 'history-prior', label: 'история prior' },
+  { value: 'history-neural', label: 'история neural' },
+  { value: 'hybrid-prior', label: 'гибрид prior' },
+  { value: 'hybrid-neural', label: 'гибрид neural' },
+] as const;
+
+const PredictorRuntimePanel = () => {
   const predictor = useDemoPredictor();
   const runtime = useDemoPredictorRuntime();
-  const currentPrediction = predictor.prediction.predictedTargetId ?? 'none';
-  const confidence = predictor.prediction.confidence ?? 0;
-  const history = predictor.prediction.history;
-  const metricsScope =
-    runtime.sessionStatus === 'running'
-      ? 'Metrics are being collected for the active session.'
-      : runtime.sessionStatus === 'finished'
-        ? 'Metrics are frozen for the last finished session.'
-        : 'Metrics are empty until you start a new session.';
+  const prediction = predictor.prediction;
+  const history = prediction.history;
+
+  const signalHitRate =
+    runtime.signalCount > 0 ? runtime.clicksWithSignal / runtime.signalCount : 0;
+  const sessionDurationMs =
+    runtime.startedAt === null
+      ? null
+      : (runtime.finishedAt ?? Date.now()) - runtime.startedAt;
 
   return (
     <Card withBorder shadow="sm" radius="md">
       <Stack gap="md">
         <Group justify="space-between" align="center">
           <Stack gap={2}>
-            <Text fw={700}>Predictor Runtime</Text>
+            <Text fw={700}>Настройки и метрики предиктора</Text>
             <Text size="sm" c="dimmed">
-              {metricsScope}
+              Здесь «intent» означает ранний сигнал до клика: модель уже достаточно уверена и можно
+              заранее сделать preload или prefetch.
             </Text>
           </Stack>
           <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
-            {runtime.sessionStatus}
+            {formatSessionStatus(runtime.sessionStatus)}
           </Badge>
         </Group>
 
         <Group gap="xs">
           <Button onClick={runtime.startSession} disabled={runtime.sessionStatus === 'running'}>
-            Start session
+            Начать сессию
           </Button>
           <Button
             variant="light"
             onClick={runtime.finishSession}
             disabled={runtime.sessionStatus !== 'running'}
           >
-            Finish session
+            Завершить сессию
           </Button>
           <Button variant="default" onClick={runtime.resetSession}>
-            Reset session
+            Сбросить сессию
           </Button>
           <Button size="xs" variant="default" onClick={() => void predictor.resetHistory()}>
-            clear history
+            Очистить историю
           </Button>
         </Group>
 
-        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
-          <Card withBorder padding="sm" radius="md">
-            <Text size="xs" c="dimmed">
-              started
-            </Text>
-            <Text fw={600}>{formatClock(runtime.startedAt)}</Text>
-          </Card>
-          <Card withBorder padding="sm" radius="md">
-            <Text size="xs" c="dimmed">
-              finished
-            </Text>
-            <Text fw={600}>{formatClock(runtime.finishedAt)}</Text>
-          </Card>
-          <Card withBorder padding="sm" radius="md">
-            <Text size="xs" c="dimmed">
-              strategy
-            </Text>
-            <Text fw={600}>{predictor.strategy}</Text>
-          </Card>
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+          <StatCard label="Стратегия" value={formatStrategyLabel(predictor.strategy)} />
+          <StatCard label="Старт сессии" value={formatClock(runtime.startedAt)} />
+          <StatCard label="Завершение сессии" value={formatClock(runtime.finishedAt)} />
+          <StatCard
+            label="Длительность"
+            value={sessionDurationMs === null ? 'н/д' : `${Math.round(sessionDurationMs / 1000)} сек`}
+          />
+        </SimpleGrid>
+
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
+          <StatCard
+            label="Лимит кандидатов"
+            value={String(runtime.config.candidateCount)}
+            hint="Сколько целей попадает в ранжирование"
+          />
+          <StatCard
+            label="Окно событий"
+            value={`${runtime.config.behavior.sampleWindowMs} мс`}
+            hint="За какой отрезок берутся движения мыши"
+          />
+          <StatCard
+            label="Шаг пересчёта"
+            value={`${runtime.config.behavior.predictionIntervalMs} мс`}
+            hint="Как часто predictor обновляет решение"
+          />
+          <StatCard
+            label="Throttle мыши"
+            value={`${runtime.config.behavior.throttleMs} мс`}
+            hint="Как часто tracker пишет move-события"
+          />
+          <StatCard
+            label="Lead до клика"
+            value={`${runtime.config.behavior.clickPredictionLeadMs} мс`}
+            hint="На сколько раньше берётся prediction для сравнения с фактом"
+          />
+          <StatCard
+            label="Порог раннего сигнала"
+            value={`${Math.round(runtime.config.intentMinConfidence * 100)}%`}
+            hint="Ниже порога ранний сигнал не срабатывает"
+          />
         </SimpleGrid>
 
         <Group gap="xs">
-          <Button
-            size="xs"
-            variant={predictor.strategy === 'mouse' ? 'filled' : 'light'}
-            onClick={() => predictor.setStrategy('mouse')}
-          >
-            mouse
-          </Button>
-          <Button
-            size="xs"
-            variant={predictor.strategy === 'history' ? 'filled' : 'light'}
-            onClick={() => predictor.setStrategy('history')}
-          >
-            history
-          </Button>
-          <Button
-            size="xs"
-            variant={predictor.strategy === 'hybrid' ? 'filled' : 'light'}
-            onClick={() => predictor.setStrategy('hybrid')}
-          >
-            hybrid
-          </Button>
+          {strategyButtons.map((button) => (
+            <Button
+              key={button.value}
+              size="xs"
+              variant={predictor.strategy === button.value ? 'filled' : 'light'}
+              onClick={() => predictor.setStrategy(button.value)}
+            >
+              {button.label}
+            </Button>
+          ))}
         </Group>
 
-        <Stack gap={6}>
-          <Group justify="space-between">
-            <Text size="sm">Current prediction</Text>
-            <Badge variant="outline">{currentPrediction}</Badge>
-          </Group>
-          <Progress value={percent(confidence)} />
-          <Text size="xs" c="dimmed">
-            source: {predictor.prediction.source}, confidence: {confidence.toFixed(2)}, blend m/h:{' '}
-            {predictor.prediction.blend.mouseWeight.toFixed(2)} / {predictor.prediction.blend.historyWeight.toFixed(2)}
-          </Text>
-        </Stack>
+        <Card withBorder padding="sm" radius="md">
+          <Stack gap={4}>
+            <Text fw={600} size="sm">
+              Что модель решила прямо сейчас
+            </Text>
+            <Text size="sm">
+              Итог: {prediction.predictedTargetId ?? 'нет'} ({(prediction.confidence ?? 0).toFixed(2)}), источник{' '}
+              {formatSourceLabel(prediction.source)}.
+            </Text>
+            <Text size="sm">
+              Mouse: {prediction.mouse.predictedTargetId ?? 'нет'} ({(prediction.mouse.confidence ?? 0).toFixed(2)}).
+              History {history.model ?? 'нет'}: {history.predictedTargetId ?? 'нет'} ({(history.confidence ?? 0).toFixed(2)}).
+            </Text>
+            <Text size="sm">
+              Веса итогового решения: mouse {prediction.blend.mouseWeight.toFixed(2)}, history {prediction.blend.historyWeight.toFixed(2)}.
+            </Text>
+            <Text size="sm">Контекст истории: {formatContext(history.context)}</Text>
+          </Stack>
+        </Card>
 
-        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-          <Card withBorder padding="sm" radius="md">
-            <Stack gap={4}>
-              <Text fw={600} size="sm">
-                Click metrics
-              </Text>
-              <Text size="sm">total: {predictor.metrics.click.total}</Text>
-              <Text size="sm">
-                accuracy: {predictor.metrics.click.accuracy.toFixed(2)}
-              </Text>
-            </Stack>
-          </Card>
-
-          <Card withBorder padding="sm" radius="md">
-            <Stack gap={4}>
-              <Text fw={600} size="sm">
-                Alarm metrics
-              </Text>
-              <Text size="sm">
-                precision: {predictor.metrics.alarm.precision.toFixed(2)}
-              </Text>
-              <Text size="sm">recall: {predictor.metrics.alarm.recall.toFixed(2)}</Text>
-              <Text size="sm">
-                lead: {predictor.metrics.alarm.avgLeadTimeMs?.toFixed(0) ?? 'n/a'} ms
-              </Text>
-            </Stack>
-          </Card>
-
-          <Card withBorder padding="sm" radius="md">
-            <Stack gap={4}>
-              <Text fw={600} size="sm">
-                History model
-              </Text>
-              <Text size="sm">last action: {predictor.historyLastTargetId ?? 'none'}</Text>
-              <Text size="sm">context: {formatContext(history.context)}</Text>
-              <Text size="sm">
-                depth used/effective: {history.depthUsed}/{history.effectiveDepth}
-              </Text>
-              <Text size="sm">
-                observations: {history.observationCount}, nodes: {history.nodeCount}
-              </Text>
-              <Text size="sm">
-                support: {history.support.toFixed(2)}, warmup weight: {history.warmupWeight.toFixed(2)}
-              </Text>
-              <Text size="sm">
-                override rate: {predictor.metrics.history.overrideRate.toFixed(2)}
-              </Text>
-            </Stack>
-          </Card>
-
-          <Card withBorder padding="sm" radius="md">
-            <Stack gap={4}>
-              <Text fw={600} size="sm">
-                History top candidates
-              </Text>
-              {history.topCandidates.map((item) => (
-                <Text key={item.id} size="sm">
-                  {item.id}: {item.score.toFixed(2)}
-                </Text>
-              ))}
-              {!history.topCandidates.length ? (
-                <Text size="sm" c="dimmed">
-                  no history signal yet
-                </Text>
-              ) : null}
-            </Stack>
-          </Card>
-
-          <Card withBorder padding="sm" radius="md" style={{ gridColumn: '1 / -1' }}>
-            <Stack gap={4}>
-              <Text fw={600} size="sm">
-                Ranked candidates
-              </Text>
-              {predictor.prediction.rankedCandidates.slice(0, 5).map((item) => (
-                <Text key={item.id} size="sm">
-                  {item.id}: total {item.score.toFixed(2)} | mouse {item.mouseScore?.toFixed(2) ?? '0.00'} | history {item.historyScore?.toFixed(2) ?? '0.00'}
-                </Text>
-              ))}
-              {!predictor.prediction.rankedCandidates.length ? (
-                <Text size="sm" c="dimmed">
-                  no candidates yet
-                </Text>
-              ) : null}
-            </Stack>
-          </Card>
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+          <StatCard
+            label="Точность по кликам"
+            value={`${percent(predictor.metrics.click.accuracy)}%`}
+            hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов предсказаны верно`}
+          />
+          <StatCard
+            label="Точность раннего сигнала"
+            value={`${percent(predictor.metrics.alarm.precision)}%`}
+            hint="Насколько часто ранний сигнал был правильным"
+          />
+          <StatCard
+            label="Полнота раннего сигнала"
+            value={`${percent(predictor.metrics.alarm.recall)}%`}
+            hint="Какую долю нужных кликов сигнал успел поймать заранее"
+          />
+          <StatCard
+            label="Среднее время до клика"
+            value={formatLead(predictor.metrics.alarm.avgLeadTimeMs)}
+            hint="За сколько миллисекунд до клика модель успевала подать ранний сигнал"
+          />
+          <StatCard
+            label="Ранних сигналов"
+            value={String(runtime.signalCount)}
+            hint={`после сигнала был клик в ${percent(signalHitRate)}% случаев`}
+          />
+          <StatCard
+            label="History override rate"
+            value={`${percent(predictor.metrics.history.overrideRate)}%`}
+            hint="Как часто история меняла итог относительно решения мыши"
+          />
+          <StatCard
+            label="Наблюдений истории"
+            value={String(history.observationCount)}
+            hint={`контекст длиной ${history.sequenceLength}, support ${history.support.toFixed(2)}`}
+          />
+          <StatCard
+            label="Последнее действие"
+            value={predictor.historyLastTargetId ?? 'нет'}
+            hint={`history model: ${history.model ?? 'нет'}`}
+          />
         </SimpleGrid>
+
+        <Card withBorder padding="sm" radius="md">
+          <Stack gap={4}>
+            <Text fw={600} size="sm">
+              Последние реальные клики
+            </Text>
+            <Text size="sm" c="dimmed">
+              Это главный блок для чтения поведения модели: что решила мышь, что решила history,
+              какой итог вышел и был ли ранний сигнал до клика.
+            </Text>
+            {runtime.recentClicks.length ? (
+              runtime.recentClicks
+                .slice()
+                .reverse()
+                .map((item, index) => (
+                  <Card key={`${item.t}-${item.actualTargetId}-${index}`} withBorder padding="sm" radius="md">
+                    <Stack gap={4}>
+                      <Group justify="space-between" align="center">
+                        <Group gap="xs">
+                          <Badge variant="light">{formatClock(item.t)}</Badge>
+                          <Badge color={item.isCorrect ? 'green' : 'red'} variant="light">
+                            {item.isCorrect ? 'попали' : 'мимо'}
+                          </Badge>
+                        </Group>
+                        <Badge variant="outline">{formatSourceLabel(item.source)}</Badge>
+                      </Group>
+                      <Text size="sm">
+                        Факт: {item.actualTargetId}. Итоговый прогноз: {item.predictedTargetId ?? 'нет'} ({(item.confidence ?? 0).toFixed(2)}).
+                      </Text>
+                      <Text size="sm">
+                        Mouse: {item.mouseTargetId ?? 'нет'} ({(item.mouseConfidence ?? 0).toFixed(2)}). History {item.historyModel ?? 'нет'}: {item.historyTargetId ?? 'нет'} ({(item.historyConfidence ?? 0).toFixed(2)}).
+                      </Text>
+                      <Text size="sm">
+                        Ранний сигнал: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        {explainSource(item)}
+                      </Text>
+                    </Stack>
+                  </Card>
+                ))
+            ) : (
+              <Text size="sm" c="dimmed">
+                Пока нет кликов в активной сессии. Сначала запусти сессию и открой несколько карточек.
+              </Text>
+            )}
+          </Stack>
+        </Card>
       </Stack>
     </Card>
   );
 };
+
+export { PredictorRuntimePanel };
+export default PredictorRuntimePanel;

@@ -1,20 +1,14 @@
-import { NavLink, Stack } from '@mantine/core';
-import {
-  IconGridDots,
-  IconHome2,
-  IconPacman,
-  IconSettings,
-} from '@tabler/icons-react';
+﻿import { NavLink, Stack } from '@mantine/core';
+import { IconGridDots, IconHome2, IconSettings } from '@tabler/icons-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const links = [
-  { label: 'Home', to: '/', icon: IconHome2 },
-  { label: 'Catalog', to: '/catalog', icon: IconGridDots },
-  { label: 'Settings', to: '/settings', icon: IconSettings },
-  { label: 'Decision Game', to: '/decision-game', icon: IconPacman },
+  { label: 'Главная', to: '/', icon: IconHome2 },
+  { label: 'Каталог', to: '/catalog', icon: IconGridDots },
+  { label: 'Настройки', to: '/settings', icon: IconSettings },
 ];
 
-export const Sidebar = () => {
+const Sidebar = () => {
   const location = useLocation();
 
   return (
@@ -32,3 +26,6 @@ export const Sidebar = () => {
     </Stack>
   );
 };
+
+export { Sidebar };
+export default Sidebar;

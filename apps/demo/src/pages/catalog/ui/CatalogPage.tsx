@@ -60,8 +60,9 @@ type CatalogItemCardProps = {
   isOpened: boolean;
   disabled: boolean;
   prefetchedAt: number | null;
+  intentMinConfidence: number;
   onIntent: (targetId: DemoPredictorActionId) => void;
-  onOpen: (targetId: DemoPredictorActionId) => void;
+  onOpen: ReturnType<typeof useDemoPredictorRuntime>['markOpen'];
 };
 
 const formatClock = (value: number | null) =>
@@ -73,11 +74,25 @@ const formatClock = (value: number | null) =>
         second: '2-digit',
       }).format(value);
 
+const formatSessionStatus = (status: string) => {
+  switch (status) {
+    case 'idle':
+      return 'ожидание';
+    case 'running':
+      return 'активна';
+    case 'finished':
+      return 'завершена';
+    default:
+      return status;
+  }
+};
+
 const CatalogItemCard = ({
   item,
   isOpened,
   disabled,
   prefetchedAt,
+  intentMinConfidence,
   onIntent,
   onOpen,
 }: CatalogItemCardProps) => {
@@ -87,17 +102,21 @@ const CatalogItemCard = ({
 
   const actionConfig = useMemo(
     () => ({
-      minConfidence: 0.72,
+      minConfidence: intentMinConfidence,
       onIntent: handleIntent,
     }),
-    [handleIntent],
+    [handleIntent, intentMinConfidence],
   );
 
   const action = useDemoPredictorAction(item.id, actionConfig);
+  const handleOpen = useCallback(() => {
+    const result = action.trigger();
+    onOpen(item.id, result);
+  }, [action, item.id, onOpen]);
   const confidence = action.state.confidence ?? 0;
   const confidencePercent = Math.round(confidence * 100);
   const statusColor = isOpened ? 'green' : action.state.isPredicted ? 'blue' : 'gray';
-  const statusLabel = isOpened ? 'opened' : action.state.isPredicted ? 'predicted' : 'idle';
+  const statusLabel = isOpened ? 'открыта' : action.state.isPredicted ? 'предсказана' : 'ожидание';
 
   return (
     <Card
@@ -132,7 +151,7 @@ const CatalogItemCard = ({
         <Stack gap={4}>
           <Group justify="space-between">
             <Text size="xs" c="dimmed">
-              confidence
+              уверенность
             </Text>
             <Text size="xs" c="dimmed">
               {confidencePercent}%
@@ -143,10 +162,10 @@ const CatalogItemCard = ({
 
         <Stack gap={2} mih={40}>
           <Text size="xs" c="dimmed">
-            intent threshold: 72%
+            порог intent: {Math.round(intentMinConfidence * 100)}%
           </Text>
           <Text size="xs" c="dimmed">
-            last intent: {formatClock(prefetchedAt)}
+            последний intent: {formatClock(prefetchedAt)}
           </Text>
         </Stack>
 
@@ -155,7 +174,7 @@ const CatalogItemCard = ({
           fullWidth
           mt="auto"
           disabled={disabled}
-          onClick={action.commit(() => onOpen(item.id))}
+          onClick={handleOpen}
         >
           Открыть карточку
         </Button>
@@ -174,20 +193,20 @@ const CatalogPage = () => {
 
   const sessionSummary = (() => {
     if (runtime.sessionStatus === 'idle') {
-      return 'Сессия ещё не начата. Нажми Start session, затем работай с карточками.';
+      return 'Сессия ещё не начата. Нажми «Начать сессию», затем работай с карточками.';
     }
 
     if (runtime.sessionStatus === 'running') {
-      return 'Сессия активна. Метрики считаются только для текущего прогона с момента Start session.';
+      return 'Сессия активна. Метрики считаются только для текущего прогона с момента старта.';
     }
 
-    return 'Сессия завершена. Метрики заморожены до следующего Start session или Reset session.';
+    return 'Сессия завершена. Метрики заморожены до следующего запуска или сброса.';
   })();
 
   return (
     <PageLayout
       title="Каталог"
-      description="Демо переведено в явный сценарий: сначала запускаешь сессию, потом работаешь с карточками, затем останавливаешь прогон и смотришь итоговые метрики."
+      description="Основной сценарий демо: запускаешь сессию, работаешь с карточками и анализируешь метрики в настройках."
     >
       <Card withBorder shadow="xs" radius="md">
         <Stack gap="sm">
@@ -210,48 +229,48 @@ const CatalogPage = () => {
               miw={110}
               style={{ textAlign: 'center' }}
             >
-              {runtime.sessionStatus}
+              {formatSessionStatus(runtime.sessionStatus)}
             </Badge>
           </Group>
 
           <Group gap="xs">
             <Button onClick={runtime.startSession} disabled={sessionRunning}>
-              Start session
+              Начать сессию
             </Button>
             <Button
               variant="light"
               onClick={runtime.finishSession}
               disabled={!sessionRunning}
             >
-              Finish session
+              Завершить сессию
             </Button>
             <Button variant="default" onClick={runtime.resetSession}>
-              Reset session
+              Сбросить сессию
             </Button>
           </Group>
 
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
             <Card withBorder padding="sm" radius="md">
               <Text size="xs" c="dimmed">
-                started
+                старт
               </Text>
               <Text fw={600}>{formatClock(runtime.startedAt)}</Text>
             </Card>
             <Card withBorder padding="sm" radius="md">
               <Text size="xs" c="dimmed">
-                finished
+                завершение
               </Text>
               <Text fw={600}>{formatClock(runtime.finishedAt)}</Text>
             </Card>
             <Card withBorder padding="sm" radius="md">
               <Text size="xs" c="dimmed">
-                clicks in session
+                клики в сессии
               </Text>
               <Text fw={600}>{sessionClicks}</Text>
             </Card>
             <Card withBorder padding="sm" radius="md">
               <Text size="xs" c="dimmed">
-                last opened
+                последняя карточка
               </Text>
               <Text fw={600}>{openedItem ? openedItem.title : 'ещё нет'}</Text>
             </Card>
@@ -267,6 +286,7 @@ const CatalogPage = () => {
             isOpened={runtime.openedTargetId === item.id}
             disabled={!sessionRunning}
             prefetchedAt={runtime.prefetchedAtByTargetId[item.id] ?? null}
+            intentMinConfidence={runtime.config.intentMinConfidence}
             onIntent={runtime.markIntent}
             onOpen={runtime.markOpen}
           />

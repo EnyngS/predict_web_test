@@ -22,6 +22,10 @@ import {
   type AlarmStats,
 } from '../alarmPolicy';
 import { HistoryPrior } from '../history';
+import {
+  TinySasRecHistoryModel,
+  type TinySasRecHistoryModelOptions,
+} from '../history-neural';
 import type { KeyValueStorage } from '../storage';
 import { BehaviorTracker } from '../browser/behaviorTracker';
 import { createBrowserStorage } from '../browser/browserStorage';
@@ -35,6 +39,7 @@ const DEFAULT_HISTORY_STORAGE_KEY = 'predictor-history';
 const DEFAULT_HISTORY_PAGE_KEY = 'default';
 const DEFAULT_HISTORY_DECAY = 0.985;
 const DEFAULT_HISTORY_MAX_TARGETS = 50;
+const DEFAULT_NEURAL_HISTORY_STORAGE_KEY = 'predictor-history-neural';
 const HISTORY_SAVE_DEBOUNCE_MS = 1000;
 const MAX_DIAGNOSTIC_ITEMS = 500;
 
@@ -89,7 +94,9 @@ const toAlarmOutcomes = (
 };
 
 const isHistoryOverride = (prediction: PredictionSnapshot) =>
-  prediction.strategy === 'hybrid' &&
+  (prediction.strategy === 'hybrid' ||
+    prediction.strategy === 'hybrid-prior' ||
+    prediction.strategy === 'hybrid-neural') &&
   Boolean(
     prediction.predictedTargetId &&
       prediction.mouse.predictedTargetId &&
@@ -172,6 +179,11 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     maxTargetsPerContext?: number;
     warmupMinObservations?: number;
     hybridHistoryWeightMax?: number;
+    neural?: Omit<TinySasRecHistoryModelOptions, 'storage'> & {
+      storageKey?: string;
+      pageKey?: string;
+      storage?: KeyValueStorage;
+    };
   };
   behavior?: {
     eventSource?: EventSourceAdapter;
@@ -189,6 +201,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly targetRegistry: TargetRegistry;
   private readonly alarmPolicy = new AlarmPolicy();
   private readonly historyPrior: HistoryPrior;
+  private readonly historyNeural: TinySasRecHistoryModel;
 
   private readonly candidateCount: number;
   private readonly hybrid?: HybridStrategyOptions;
@@ -211,6 +224,10 @@ export class PredictorController<ActionId extends string = string> {
   constructor(options: PredictorControllerOptions<ActionId> = {}) {
     const strategy = options.strategy ?? 'hybrid';
     const autoStart = options.autoStart ?? true;
+    const historyStorage =
+      options.history?.storage ?? createBrowserStorage();
+    const neuralHistoryStorage =
+      options.history?.neural?.storage ?? historyStorage;
 
     this.eventSource = options.behavior?.eventSource ?? createWindowEventAdapter();
     this.targetRegistry = new TargetRegistry();
@@ -224,7 +241,7 @@ export class PredictorController<ActionId extends string = string> {
       {
         decay: options.history?.decay ?? DEFAULT_HISTORY_DECAY,
         maxTargets: options.history?.maxTargets ?? DEFAULT_HISTORY_MAX_TARGETS,
-        storage: options.history?.storage ?? createBrowserStorage(),
+        storage: historyStorage,
         maxContextDepth: options.history?.maxContextDepth,
         contextWeights: options.history?.contextWeights,
         minCountForContext: options.history?.minCountForContext,
@@ -234,6 +251,21 @@ export class PredictorController<ActionId extends string = string> {
         maxTargetsPerContext: options.history?.maxTargetsPerContext,
         warmupMinObservations: options.history?.warmupMinObservations,
         hybridHistoryWeightMax: options.history?.hybridHistoryWeightMax,
+      },
+    );
+    this.historyNeural = new TinySasRecHistoryModel(
+      options.history?.neural?.storageKey ?? DEFAULT_NEURAL_HISTORY_STORAGE_KEY,
+      options.history?.neural?.pageKey ?? DEFAULT_HISTORY_PAGE_KEY,
+      {
+        storage: neuralHistoryStorage,
+        maxSequenceLength: options.history?.neural?.maxSequenceLength,
+        embeddingDim: options.history?.neural?.embeddingDim,
+        gruUnits: options.history?.neural?.gruUnits,
+        learningRate: options.history?.neural?.learningRate,
+        trainingStepsPerClick: options.history?.neural?.trainingStepsPerClick,
+        warmupMinObservations: options.history?.neural?.warmupMinObservations,
+        hybridHistoryWeightMax: options.history?.neural?.hybridHistoryWeightMax,
+        maxTargetCount: options.history?.neural?.maxTargetCount,
       },
     );
 
@@ -343,7 +375,7 @@ export class PredictorController<ActionId extends string = string> {
   };
 
   resetHistory = async () => {
-    await this.historyPrior.reset();
+    await Promise.all([this.historyPrior.reset(), this.historyNeural.reset()]);
     const nextPrediction = this.buildPrediction({ moveOnly: true });
     this.emitPrediction(nextPrediction);
     this.setState({
@@ -379,6 +411,10 @@ export class PredictorController<ActionId extends string = string> {
     this.alarmOutcomes = capList([...this.alarmOutcomes, ...outcomes]);
 
     this.historyPrior.recordClick(targetId);
+    this.historyNeural.recordClick(
+      targetId,
+      actionPrediction.candidateTargetIds,
+    );
     this.scheduleHistorySave();
 
     const nextMetrics: PredictorRuntimeMetrics = {
@@ -431,6 +467,7 @@ export class PredictorController<ActionId extends string = string> {
     this.stopTicking();
     this.behaviorTracker.destroy();
     this.targetRegistry.destroy();
+    this.historyNeural.destroy();
     if (this.historySaveTimer) {
       globalThis.clearTimeout(this.historySaveTimer);
       this.historySaveTimer = null;
@@ -439,8 +476,13 @@ export class PredictorController<ActionId extends string = string> {
   };
 
   private async loadHistory() {
-    await this.historyPrior.load();
-    this.setState({ historyLastTargetId: this.historyPrior.getLastTargetId() });
+    await Promise.all([this.historyPrior.load(), this.historyNeural.load()]);
+    const nextPrediction = this.buildPrediction({ moveOnly: true });
+    this.setState({
+      historyLastTargetId:
+        this.historyNeural.getLastTargetId() ?? this.historyPrior.getLastTargetId(),
+      prediction: nextPrediction,
+    });
   }
 
   private startTicking() {
@@ -490,7 +532,7 @@ export class PredictorController<ActionId extends string = string> {
     }
 
     this.historySaveTimer = globalThis.setTimeout(() => {
-      void this.historyPrior.save();
+      void Promise.all([this.historyPrior.save(), this.historyNeural.save()]);
       this.historySaveTimer = null;
     }, HISTORY_SAVE_DEBOUNCE_MS);
   }
@@ -528,6 +570,7 @@ export class PredictorController<ActionId extends string = string> {
       featurePack,
       fallbackCandidateIds,
       historyPrior: this.historyPrior,
+      historyNeural: this.historyNeural,
       hybrid: this.hybrid,
     });
   }
@@ -578,5 +621,7 @@ export class PredictorController<ActionId extends string = string> {
     this.listeners.forEach((listener) => listener());
   }
 }
+
+
 
 

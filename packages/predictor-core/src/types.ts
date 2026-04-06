@@ -49,9 +49,24 @@ export interface PredictionState {
   candidateTargetIds: string[];
 }
 
-export type PredictorStrategy = 'mouse' | 'history' | 'hybrid';
+export type HistoryModelKind = 'prior' | 'neural';
 
-export type PredictorSource = PredictorStrategy | 'none';
+export type PredictorStrategy =
+  | 'mouse'
+  | 'history'
+  | 'hybrid'
+  | 'history-prior'
+  | 'history-neural'
+  | 'hybrid-prior'
+  | 'hybrid-neural';
+
+export type PredictorSource =
+  | 'mouse'
+  | 'history-prior'
+  | 'history-neural'
+  | 'hybrid-prior'
+  | 'hybrid-neural'
+  | 'none';
 
 export interface ComponentPrediction {
   predictedTargetId: string | null;
@@ -59,6 +74,7 @@ export interface ComponentPrediction {
 }
 
 export interface HistoryPrediction extends ComponentPrediction {
+  model: HistoryModelKind | null;
   support: number;
   depthUsed: number;
   effectiveDepth: number;
@@ -66,6 +82,10 @@ export interface HistoryPrediction extends ComponentPrediction {
   warmupWeight: number;
   context: string[];
   nodeCount: number;
+  sequenceLength: number;
+  vocabSize: number;
+  trainedSteps: number;
+  averageLoss: number | null;
   topCandidates: Array<{ id: string; score: number }>;
 }
 
@@ -88,6 +108,7 @@ export interface PredictionSnapshot {
   blend: {
     mouseWeight: number;
     historyWeight: number;
+    historyModel: HistoryModelKind | null;
   };
 }
 

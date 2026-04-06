@@ -29,12 +29,15 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "clean": "rimraf dist",
-    "test": "node test/vmmHistoryModel.test.mjs"
+    "test": "node test/vmmHistoryModel.test.mjs && node test/tinySasRecHistoryModel.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.4",
     "rimraf": "^6.1.0",
     "tsup": "^8.5.0",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
   }
 }

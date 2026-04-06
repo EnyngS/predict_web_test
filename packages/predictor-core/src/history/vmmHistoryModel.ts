@@ -309,6 +309,8 @@ export class VmmHistoryModel {
     const recentContext = page.recentTargets.slice(-this.config.maxContextDepth);
     const nodeCount = Object.keys(page.nodes).length;
     const warmupWeight = computeWarmupWeight(observationCount, this.config);
+    const rootNode = this.ensureNode(page, [], observationCount);
+    const vocabSize = Object.keys(rootNode.targets).length;
 
     const emptyScores = Object.fromEntries(candidateIds.map((id) => [id, 0]));
     if (!candidateIds.length || observationCount <= 0) {
@@ -329,6 +331,7 @@ export class VmmHistoryModel {
           support: 0,
           observationCount,
           nodeCount,
+          vocabSize,
           warmupWeight,
           top: [],
           contexts: [],
@@ -424,6 +427,7 @@ export class VmmHistoryModel {
           support,
           observationCount,
           nodeCount,
+          vocabSize: Object.keys(root.targets).length,
           warmupWeight,
           top: [],
           contexts: contextsDebug,
@@ -449,13 +453,14 @@ export class VmmHistoryModel {
         lastTargetId: page.lastTargetId ?? null,
         depthUsed,
         effectiveDepth,
-        support,
-        observationCount,
-        nodeCount,
-        warmupWeight,
-        top: ranked.slice(0, 3).map((item) => ({ id: item.id, s: item.score })),
-        contexts: contextsDebug,
-      },
+          support,
+          observationCount,
+          nodeCount,
+          vocabSize: Object.keys(root.targets).length,
+          warmupWeight,
+          top: ranked.slice(0, 3).map((item) => ({ id: item.id, s: item.score })),
+          contexts: contextsDebug,
+        },
     };
   }
 
@@ -465,10 +470,12 @@ export class VmmHistoryModel {
 
   getDebugSnapshot(): HistoryModelDebugSnapshot {
     const page = this.ensurePage();
+    const root = this.ensureNode(page, [], page.observationCount);
     return {
       recentContext: page.recentTargets.slice(-this.config.maxContextDepth),
       lastTargetId: page.lastTargetId ?? null,
       nodeCount: Object.keys(page.nodes).length,
+      vocabSize: Object.keys(root.targets).length,
       observationCount: page.observationCount,
       maxContextDepth: this.config.maxContextDepth,
       warmupWeight: computeWarmupWeight(page.observationCount, this.config),

@@ -75,6 +75,7 @@ export interface HistoryScoreDebugSnapshot {
   support: number;
   observationCount: number;
   nodeCount: number;
+  vocabSize: number;
   warmupWeight: number;
   top: HistoryTopCandidate[];
   contexts: HistoryContextDebug[];
@@ -96,6 +97,7 @@ export interface HistoryModelDebugSnapshot {
   recentContext: string[];
   lastTargetId: string | null;
   nodeCount: number;
+  vocabSize: number;
   observationCount: number;
   maxContextDepth: number;
   warmupWeight: number;

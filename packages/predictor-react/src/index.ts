@@ -22,6 +22,7 @@ export {
 export { useTargetsLayout } from './hooks/useTargetsLayout';
 export type {
   HybridStrategyOptions,
+  HistoryModelKind,
   PredictionSnapshot,
   PredictorRuntimeMetrics,
   PredictorStrategy,

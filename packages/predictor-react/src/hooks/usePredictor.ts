@@ -100,10 +100,30 @@ export const usePredictor = <ActionId extends string = string>(
       options.behavior?.throttleMs,
       options.candidateCount,
       options.history?.decay,
+      options.history?.decayFactor,
+      options.history?.contextWeights?.join('|'),
+      options.history?.hybridHistoryWeightMax,
+      options.history?.maxContextDepth,
+      options.history?.maxStoredContexts,
       options.history?.maxTargets,
+      options.history?.maxTargetsPerContext,
+      options.history?.minCountForContext,
       options.history?.pageKey,
+      options.history?.smoothingAlpha,
       options.history?.storage,
       options.history?.storageKey,
+      options.history?.warmupMinObservations,
+      options.history?.neural?.gruUnits,
+      options.history?.neural?.embeddingDim,
+      options.history?.neural?.hybridHistoryWeightMax,
+      options.history?.neural?.learningRate,
+      options.history?.neural?.maxTargetCount,
+      options.history?.neural?.maxSequenceLength,
+      options.history?.neural?.pageKey,
+      options.history?.neural?.storage,
+      options.history?.neural?.storageKey,
+      options.history?.neural?.trainingStepsPerClick,
+      options.history?.neural?.warmupMinObservations,
       options.hybrid?.historyWeight,
       options.hybrid?.mouseWeight,
     ],
@@ -201,6 +221,8 @@ export const usePredictor = <ActionId extends string = string>(
     actions: actionsApi,
   };
 };
+
+
 
 
 

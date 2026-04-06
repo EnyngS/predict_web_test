@@ -1,4 +1,8 @@
-﻿import type { HistoryPrior, HistoryScoreResult } from './history';
+import type { HistoryPrior, HistoryScoreResult } from './history';
+import type {
+  NeuralHistoryScoreResult,
+  TinySasRecHistoryModel,
+} from './history-neural';
 import {
   hasPositiveScores,
   normalizeScores,
@@ -15,9 +19,11 @@ import {
 import { scoreHistoryPrediction } from './history';
 import type {
   FeaturePack,
+  HistoryModelKind,
   HistoryPrediction,
   HybridStrategyOptions,
   PredictionSnapshot,
+  PredictorSource,
   PredictorStrategy,
   RankedCandidateScore,
 } from './types';
@@ -25,10 +31,56 @@ import type {
 const DEFAULT_MOUSE_WEIGHT = 0.7;
 const DEFAULT_HISTORY_WEIGHT = 0.3;
 
+type ResolvedStrategy = {
+  family: 'mouse' | 'history' | 'hybrid';
+  historyModel: HistoryModelKind | null;
+  source: PredictorSource;
+};
+
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
 
-const createEmptyHistoryPrediction = (): HistoryPrediction => ({
+const resolveStrategy = (strategy: PredictorStrategy): ResolvedStrategy => {
+  switch (strategy) {
+    case 'history':
+    case 'history-prior':
+      return {
+        family: 'history',
+        historyModel: 'prior',
+        source: 'history-prior',
+      };
+    case 'history-neural':
+      return {
+        family: 'history',
+        historyModel: 'neural',
+        source: 'history-neural',
+      };
+    case 'hybrid':
+    case 'hybrid-prior':
+      return {
+        family: 'hybrid',
+        historyModel: 'prior',
+        source: 'hybrid-prior',
+      };
+    case 'hybrid-neural':
+      return {
+        family: 'hybrid',
+        historyModel: 'neural',
+        source: 'hybrid-neural',
+      };
+    default:
+      return {
+        family: 'mouse',
+        historyModel: null,
+        source: 'mouse',
+      };
+  }
+};
+
+const createEmptyHistoryPrediction = (
+  model: HistoryModelKind | null = null,
+): HistoryPrediction => ({
+  model,
   predictedTargetId: null,
   confidence: null,
   support: 0,
@@ -38,6 +90,10 @@ const createEmptyHistoryPrediction = (): HistoryPrediction => ({
   warmupWeight: 0,
   context: [],
   nodeCount: 0,
+  sequenceLength: 0,
+  vocabSize: 0,
+  trainedSteps: 0,
+  averageLoss: null,
   topCandidates: [],
 });
 
@@ -50,14 +106,15 @@ const computeRankingConfidence = (rankedCandidates: RankedCandidateScore[]) => {
   return clamp(0.6 * top1 + 0.4 * margin);
 };
 
-const buildHistoryPrediction = (
+const buildPriorHistoryPrediction = (
   result: HistoryScoreResult | null,
 ): HistoryPrediction => {
   if (!result) {
-    return createEmptyHistoryPrediction();
+    return createEmptyHistoryPrediction('prior');
   }
 
   return {
+    model: 'prior',
     predictedTargetId: result.predictedTargetId,
     confidence: result.confidence,
     support: result.support,
@@ -67,6 +124,39 @@ const buildHistoryPrediction = (
     warmupWeight: result.warmupWeight,
     context: [...result.debug.recentContext],
     nodeCount: result.debug.nodeCount,
+    sequenceLength: result.debug.recentContext.length,
+    vocabSize: result.debug.vocabSize,
+    trainedSteps: result.observationCount,
+    averageLoss: null,
+    topCandidates: result.debug.top.map((item) => ({
+      id: item.id,
+      score: item.s,
+    })),
+  };
+};
+
+const buildNeuralHistoryPrediction = (
+  result: NeuralHistoryScoreResult | null,
+): HistoryPrediction => {
+  if (!result) {
+    return createEmptyHistoryPrediction('neural');
+  }
+
+  return {
+    model: 'neural',
+    predictedTargetId: result.predictedTargetId,
+    confidence: result.confidence,
+    support: result.support,
+    depthUsed: result.debug.sequenceLengthUsed,
+    effectiveDepth: result.debug.sequenceLengthUsed,
+    observationCount: result.observationCount,
+    warmupWeight: result.warmupWeight,
+    context: [...result.debug.recentContext],
+    nodeCount: 0,
+    sequenceLength: result.debug.sequenceLengthUsed,
+    vocabSize: result.debug.vocabSize,
+    trainedSteps: result.debug.trainedSteps,
+    averageLoss: result.debug.averageLoss,
     topCandidates: result.debug.top.map((item) => ({
       id: item.id,
       score: item.s,
@@ -78,7 +168,8 @@ const mergeHybridScores = (params: {
   candidateIds: string[];
   mouseScores: ScoreRecord;
   historyScores: ScoreRecord;
-  historyResult: HistoryScoreResult | null;
+  historyWarmupWeight: number;
+  historyModel: HistoryModelKind;
   options?: HybridStrategyOptions;
 }) => {
   const desiredMouseWeight = sanitizeScore(
@@ -89,7 +180,7 @@ const mergeHybridScores = (params: {
   );
   const warmedHistoryWeight = Math.min(
     desiredHistoryWeight,
-    params.historyResult?.warmupWeight ?? 0,
+    params.historyWarmupWeight,
   );
 
   if (warmedHistoryWeight <= 0) {
@@ -98,6 +189,7 @@ const mergeHybridScores = (params: {
       blend: {
         mouseWeight: 1,
         historyWeight: 0,
+        historyModel: params.historyModel,
       },
       source: 'mouse' as const,
     };
@@ -119,8 +211,12 @@ const mergeHybridScores = (params: {
     blend: {
       mouseWeight,
       historyWeight,
+      historyModel: params.historyModel,
     },
-    source: 'hybrid' as const,
+    source:
+      params.historyModel === 'prior'
+        ? ('hybrid-prior' as const)
+        : ('hybrid-neural' as const),
   };
 };
 
@@ -140,32 +236,38 @@ const computeHybridConfidence = (params: {
 
 export const createEmptyPredictionSnapshot = (
   strategy: PredictorStrategy = 'hybrid',
-): PredictionSnapshot => ({
-  strategy,
-  source: 'none',
-  predictedTargetId: null,
-  confidence: null,
-  candidateTargetIds: [],
-  rankedCandidates: [],
-  mouse: {
+): PredictionSnapshot => {
+  const resolved = resolveStrategy(strategy);
+  return {
+    strategy,
+    source: 'none',
     predictedTargetId: null,
     confidence: null,
-  },
-  history: createEmptyHistoryPrediction(),
-  blend: {
-    mouseWeight: strategy === 'history' ? 0 : 1,
-    historyWeight: strategy === 'mouse' ? 0 : strategy === 'history' ? 1 : 0,
-  },
-});
+    candidateTargetIds: [],
+    rankedCandidates: [],
+    mouse: {
+      predictedTargetId: null,
+      confidence: null,
+    },
+    history: createEmptyHistoryPrediction(resolved.historyModel),
+    blend: {
+      mouseWeight: resolved.family === 'history' ? 0 : 1,
+      historyWeight: resolved.family === 'mouse' ? 0 : resolved.family === 'history' ? 1 : 0,
+      historyModel: resolved.historyModel,
+    },
+  };
+};
 
 export const resolvePredictorSnapshot = (params: {
   strategy?: PredictorStrategy;
   featurePack?: FeaturePack | null;
   fallbackCandidateIds?: string[];
   historyPrior?: HistoryPrior | null;
+  historyNeural?: TinySasRecHistoryModel | null;
   hybrid?: HybridStrategyOptions;
 }): PredictionSnapshot => {
   const strategy = params.strategy ?? 'hybrid';
+  const resolved = resolveStrategy(strategy);
   const candidateTargetIds =
     params.featurePack?.candidateTargetIds.length
       ? params.featurePack.candidateTargetIds
@@ -178,26 +280,40 @@ export const resolvePredictorSnapshot = (params: {
   }
 
   const mouseScores = scoreMouseHeuristicPrediction(params.featurePack);
-  const historyResult = scoreHistoryPrediction(params.historyPrior, candidateTargetIds);
-  const historyScores = historyResult?.scores ?? null;
+  const priorHistoryResult = scoreHistoryPrediction(
+    params.historyPrior,
+    candidateTargetIds,
+  );
+  const neuralHistoryResult = params.historyNeural?.scoreCandidates(candidateTargetIds) ?? null;
+  const activeHistoryResult =
+    resolved.historyModel === 'neural' ? neuralHistoryResult : priorHistoryResult;
+  const historyScores = activeHistoryResult?.scores ?? null;
   const mouse = toTopPrediction(candidateTargetIds, mouseScores);
-  const history = buildHistoryPrediction(historyResult);
+  const history =
+    resolved.historyModel === 'neural'
+      ? buildNeuralHistoryPrediction(neuralHistoryResult)
+      : buildPriorHistoryPrediction(priorHistoryResult);
 
   let finalScores: ScoreRecord | null = null;
   let source: PredictionSnapshot['source'] = 'none';
   let blend = {
-    mouseWeight: strategy === 'history' ? 0 : 1,
-    historyWeight: strategy === 'mouse' ? 0 : strategy === 'history' ? 1 : 0,
+    mouseWeight: resolved.family === 'history' ? 0 : 1,
+    historyWeight: resolved.family === 'mouse' ? 0 : resolved.family === 'history' ? 1 : 0,
+    historyModel: resolved.historyModel,
   };
 
-  if (strategy === 'mouse') {
+  if (resolved.family === 'mouse') {
     finalScores = mouseScores;
     source = hasPositiveScores(candidateTargetIds, mouseScores) ? 'mouse' : 'none';
-    blend = { mouseWeight: 1, historyWeight: 0 };
-  } else if (strategy === 'history') {
+    blend = { mouseWeight: 1, historyWeight: 0, historyModel: null };
+  } else if (resolved.family === 'history') {
     finalScores = historyScores;
-    source = hasPositiveScores(candidateTargetIds, historyScores) ? 'history' : 'none';
-    blend = { mouseWeight: 0, historyWeight: 1 };
+    source = hasPositiveScores(candidateTargetIds, historyScores) ? resolved.source : 'none';
+    blend = {
+      mouseWeight: 0,
+      historyWeight: 1,
+      historyModel: resolved.historyModel,
+    };
   } else if (
     hasPositiveScores(candidateTargetIds, mouseScores) &&
     hasPositiveScores(candidateTargetIds, historyScores)
@@ -206,7 +322,8 @@ export const resolvePredictorSnapshot = (params: {
       candidateIds: candidateTargetIds,
       mouseScores: mouseScores as ScoreRecord,
       historyScores: historyScores as ScoreRecord,
-      historyResult,
+      historyWarmupWeight: history.warmupWeight,
+      historyModel: resolved.historyModel ?? 'prior',
       options: params.hybrid,
     });
     finalScores = merged.scores;
@@ -215,11 +332,11 @@ export const resolvePredictorSnapshot = (params: {
   } else if (hasPositiveScores(candidateTargetIds, mouseScores)) {
     finalScores = mouseScores;
     source = 'mouse';
-    blend = { mouseWeight: 1, historyWeight: 0 };
+    blend = { mouseWeight: 1, historyWeight: 0, historyModel: resolved.historyModel };
   } else if (hasPositiveScores(candidateTargetIds, historyScores)) {
     finalScores = historyScores;
-    source = 'history';
-    blend = { mouseWeight: 0, historyWeight: 1 };
+    source = resolved.historyModel === 'neural' ? 'history-neural' : 'history-prior';
+    blend = { mouseWeight: 0, historyWeight: 1, historyModel: resolved.historyModel };
   }
 
   if (!hasPositiveScores(candidateTargetIds, finalScores)) {
@@ -244,7 +361,7 @@ export const resolvePredictorSnapshot = (params: {
   const confidence =
     source === 'mouse'
       ? mouse.confidence
-      : source === 'history'
+      : source === 'history-prior' || source === 'history-neural'
         ? history.confidence
         : computeHybridConfidence({
             rankedCandidates,
