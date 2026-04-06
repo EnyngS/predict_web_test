@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 
 import {
+  DEMO_CATALOG_REQUESTS,
   type DemoPredictorActionId,
   useDemoPredictor,
   useDemoPredictorAction,
@@ -18,42 +19,10 @@ import {
 } from '../../../features/predictor-runtime/model/context';
 import { PageLayout } from '../../../shared/ui/PageLayout';
 
-const catalogItems: Array<{
-  id: DemoPredictorActionId;
-  title: string;
-  description: string;
-}> = [
-  {
-    id: 'catalog-open-1',
-    title: 'Карточка #1',
-    description: 'Базовая цель для проверки mouse-эвристики.',
-  },
-  {
-    id: 'catalog-open-2',
-    title: 'Карточка #2',
-    description: 'Хороша для переключения между соседними целями.',
-  },
-  {
-    id: 'catalog-open-3',
-    title: 'Карточка #3',
-    description: 'Удобна для проверки hybrid-режима после серии кликов.',
-  },
-  {
-    id: 'catalog-open-4',
-    title: 'Карточка #4',
-    description: 'Добавляет ещё одну цель, чтобы метрики не были тривиальными.',
-  },
-  {
-    id: 'catalog-open-5',
-    title: 'Карточка #5',
-    description: 'Подходит для повторных выборов и history prior.',
-  },
-  {
-    id: 'catalog-open-6',
-    title: 'Карточка #6',
-    description: 'Замыкает полный набор action ids для демо.',
-  },
-];
+const catalogItems = Object.entries(DEMO_CATALOG_REQUESTS).map(([id, item]) => ({
+  id: id as DemoPredictorActionId,
+  ...item,
+}));
 
 type CatalogItemCardProps = {
   item: (typeof catalogItems)[number];
@@ -116,7 +85,7 @@ const CatalogItemCard = ({
   const confidence = action.state.confidence ?? 0;
   const confidencePercent = Math.round(confidence * 100);
   const statusColor = isOpened ? 'green' : action.state.isPredicted ? 'blue' : 'gray';
-  const statusLabel = isOpened ? 'открыта' : action.state.isPredicted ? 'предсказана' : 'ожидание';
+  const statusLabel = isOpened ? 'открыт раздел' : action.state.isPredicted ? 'предсказан' : 'ожидание';
 
   return (
     <Card
@@ -141,7 +110,7 @@ const CatalogItemCard = ({
           <Badge
             color={statusColor}
             variant="light"
-            miw={96}
+            miw={120}
             style={{ textAlign: 'center', flexShrink: 0 }}
           >
             {statusLabel}
@@ -160,12 +129,15 @@ const CatalogItemCard = ({
           <Progress value={confidencePercent} size="sm" />
         </Stack>
 
-        <Stack gap={2} mih={40}>
+        <Stack gap={2} mih={54}>
           <Text size="xs" c="dimmed">
-            порог intent: {Math.round(intentMinConfidence * 100)}%
+            порог prefetch: {Math.round(intentMinConfidence * 100)}%
           </Text>
           <Text size="xs" c="dimmed">
-            последний intent: {formatClock(prefetchedAt)}
+            источник данных: {item.url.replace('https://jsonplaceholder.typicode.com/', '')}
+          </Text>
+          <Text size="xs" c="dimmed">
+            последний prefetch: {formatClock(prefetchedAt)}
           </Text>
         </Stack>
 
@@ -176,7 +148,7 @@ const CatalogItemCard = ({
           disabled={disabled}
           onClick={handleOpen}
         >
-          Открыть карточку
+          Открыть раздел
         </Button>
       </Stack>
     </Card>
@@ -193,20 +165,20 @@ const CatalogPage = () => {
 
   const sessionSummary = (() => {
     if (runtime.sessionStatus === 'idle') {
-      return 'Сессия ещё не начата. Нажми «Начать сессию», затем работай с карточками.';
+      return 'Сессия ещё не начата. Нажми «Начать сессию», затем проходи сценарий: список клиентов, карточка клиента, связанные разделы.';
     }
 
     if (runtime.sessionStatus === 'running') {
-      return 'Сессия активна. Метрики считаются только для текущего прогона с момента старта.';
+      return 'Сессия активна. Во время порогового intent автоматически запускается тестовый prefetch на открытый JSON API.';
     }
 
-    return 'Сессия завершена. Метрики заморожены до следующего запуска или сброса.';
+    return 'Сессия завершена. В настройках можно посмотреть, сколько prefetch-запросов оказались полезными и сколько времени ожидания удалось скрыть.';
   })();
 
   return (
     <PageLayout
       title="Каталог"
-      description="Основной сценарий демо: запускаешь сессию, работаешь с карточками и анализируешь метрики в настройках."
+      description="Сценарий CRM-переходов: модель предсказывает следующий раздел, а demo проверяет, помогает ли ранний prefetch реально сократить ожидание пользователя."
     >
       <Card withBorder shadow="xs" radius="md">
         <Stack gap="sm">
@@ -270,7 +242,7 @@ const CatalogPage = () => {
             </Card>
             <Card withBorder padding="sm" radius="md">
               <Text size="xs" c="dimmed">
-                последняя карточка
+                последний раздел
               </Text>
               <Text fw={600}>{openedItem ? openedItem.title : 'ещё нет'}</Text>
             </Card>

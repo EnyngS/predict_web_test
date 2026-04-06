@@ -136,10 +136,7 @@ const PredictorRuntimePanel = () => {
   const runtime = useDemoPredictorRuntime();
   const prediction = predictor.prediction;
   const history = prediction.history;
-  const alarm = predictor.metrics.alarm;
-  const firedTriggers = alarm.tp + alarm.fp;
-  const usefulTriggerRate = firedTriggers > 0 ? alarm.tp / firedTriggers : 0;
-  const wastedTriggerRate = firedTriggers > 0 ? alarm.fp / firedTriggers : 0;
+  const prefetch = runtime.prefetchStats;
   const sessionDurationMs =
     runtime.startedAt === null
       ? null
@@ -152,9 +149,9 @@ const PredictorRuntimePanel = () => {
           <Stack gap={2}>
             <Text fw={700}>Настройки и метрики предиктора</Text>
             <Text size="sm" c="dimmed">
-              Главный блок ниже отвечает на практический вопрос: сколько раз модель перешла порог
-              уверенности и запрос был бы отправлен заранее, и в какой доле случаев это оказалось
-              полезным.
+              Основной эксперимент ниже считает не только предсказания модели, но и реальную пользу
+              prefetch-запросов: сколько их ушло, сколько окупилось и сколько миллисекунд ожидания
+              удалось скрыть.
             </Text>
           </Stack>
           <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
@@ -218,9 +215,9 @@ const PredictorRuntimePanel = () => {
             hint="На сколько раньше берётся prediction для сравнения с фактом"
           />
           <StatCard
-            label="Порог раннего триггера"
+            label="Порог prefetch"
             value={`${Math.round(runtime.config.intentMinConfidence * 100)}%`}
-            hint="Ниже этого confidence ранний триггер не считается"
+            hint="При таком confidence demo отправляет тестовый запрос заранее"
           />
         </SimpleGrid>
 
@@ -260,62 +257,73 @@ const PredictorRuntimePanel = () => {
         <Card withBorder padding="sm" radius="md">
           <Stack gap="sm">
             <Text fw={600} size="sm">
-              Ранний триггер и расход запросов
+              Итоги prefetch-эксперимента
             </Text>
             <Text size="sm" c="dimmed">
-              Триггер считается только в тот момент, когда confidence превысил порог. Именно эти
-              случаи важны для prefetch или preload, потому что именно они расходуют ресурс.
+              TP здесь означает полезный prefetch: модель сработала, запрос ушёл заранее и именно этот
+              ресурс потом понадобился пользователю. FP означает лишний запрос, FN — клик без
+              полезного prefetch.
             </Text>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
               <StatCard
-                label="Порог триггера"
-                value={`${Math.round(runtime.config.intentMinConfidence * 100)}%`}
-                hint="Ниже этого confidence ранний запрос не отправляется"
+                label="Отправлено prefetch"
+                value={String(prefetch.requestsStarted)}
+                hint="Сколько тестовых запросов реально ушло во внешний API"
               />
               <StatCard
-                label="Сработавших триггеров"
-                value={String(firedTriggers)}
-                hint={`Всего случаев, когда модель превысила порог до клика: TP ${alarm.tp}, FP ${alarm.fp}`}
+                label="Полезные prefetch (TP)"
+                value={String(prefetch.tp)}
+                hint="Запросы, которые реально сократили ожидание пользователя"
               />
               <StatCard
-                label="Полезные триггеры"
-                value={String(alarm.tp)}
-                hint="Триггер сработал, и пользователь потом действительно кликнул в эту цель"
+                label="Пустые prefetch (FP)"
+                value={String(prefetch.fp)}
+                hint="Запросы, которые ушли, но не понадобились"
               />
               <StatCard
-                label="Пустые триггеры"
-                value={String(alarm.fp)}
-                hint="Триггер сработал, ресурс был бы потрачен, но клик это не подтвердил"
+                label="Клики без prefetch (FN)"
+                value={String(prefetch.fn)}
+                hint="Сколько кликов произошли без полезного раннего запроса"
               />
               <StatCard
-                label="Доля полезных"
-                value={`${percent(usefulTriggerRate)}%`}
-                hint="Какая доля сработавших триггеров реально окупилась"
+                label="Precision prefetch"
+                value={`${percent(prefetch.precision)}%`}
+                hint="Доля полезных prefetch среди всех уже оценённых запросов"
               />
               <StatCard
-                label="Доля пустых"
-                value={`${percent(wastedTriggerRate)}%`}
-                hint="Какая доля сработавших триггеров ушла бы в лишние запросы"
+                label="Recall prefetch"
+                value={`${percent(prefetch.recall)}%`}
+                hint="Доля кликов, для которых prefetch успел реально помочь"
               />
               <StatCard
-                label="Клики без триггера"
-                value={String(alarm.fn)}
-                hint="Сколько реальных кликов произошли без раннего уверенного сигнала"
-              />
-              <StatCard
-                label="Покрытие кликов"
-                value={`${percent(alarm.recall)}%`}
-                hint="Какую долю реальных кликов триггер успел поймать заранее"
-              />
-              <StatCard
-                label="Средний lead триггера"
-                value={formatLead(alarm.avgLeadTimeMs)}
-                hint="За сколько миллисекунд до клика ранний триггер успевал сработать"
+                label="Запросов в ожидании"
+                value={String(prefetch.pending)}
+                hint="Уже отправлены, но их исход ещё не оценён кликом или завершением сессии"
               />
               <StatCard
                 label="Точность в момент клика"
                 value={`${percent(predictor.metrics.click.accuracy)}%`}
-                hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов совпали с прогнозом, взятым ровно в момент клика`}
+                hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов совпали с прогнозом в момент клика`}
+              />
+              <StatCard
+                label="Среднее ожидание без prefetch"
+                value={formatLead(prefetch.avgBaselineWaitMs)}
+                hint="Оценка, сколько пользователь ждал бы при обычном запросе по клику"
+              />
+              <StatCard
+                label="Среднее ожидание по факту"
+                value={formatLead(prefetch.avgActualWaitMs)}
+                hint="Сколько пользователь реально ждал с учётом сработавших prefetch"
+              />
+              <StatCard
+                label="Средняя экономия на клик"
+                value={formatLead(prefetch.avgSavedWaitMs)}
+                hint="Средний выигрыш по ожиданию на один измеренный клик"
+              />
+              <StatCard
+                label="Суммарно скрыто ожидания"
+                value={formatLead(prefetch.totalSavedWaitMs)}
+                hint="Сколько миллисекунд ожидания удалось убрать за текущую сессию"
               />
               <StatCard
                 label="Наблюдений истории"
@@ -337,7 +345,8 @@ const PredictorRuntimePanel = () => {
               Последние реальные клики
             </Text>
             <Text size="sm" c="dimmed">
-              Здесь видно, что было в момент клика: что решила мышь, что решила history, какой итог получился и был ли заранее ранний триггер.
+              Для каждого клика видно, был ли полезный prefetch, сколько ожидания он сэкономил и
+              какой ресурс реально загружался.
             </Text>
             {runtime.recentClicks.length ? (
               runtime.recentClicks
@@ -352,6 +361,9 @@ const PredictorRuntimePanel = () => {
                           <Badge color={item.isCorrect ? 'green' : 'red'} variant="light">
                             {item.isCorrect ? 'попали' : 'мимо'}
                           </Badge>
+                          <Badge color={item.usedPrefetch ? 'teal' : 'gray'} variant="light">
+                            {item.usedPrefetch ? 'prefetch помог' : 'без prefetch'}
+                          </Badge>
                         </Group>
                         <Badge variant="outline">{formatSourceLabel(item.source)}</Badge>
                       </Group>
@@ -362,7 +374,13 @@ const PredictorRuntimePanel = () => {
                         Mouse: {item.mouseTargetId ?? 'нет'} ({(item.mouseConfidence ?? 0).toFixed(2)}). History {item.historyModel ?? 'нет'}: {item.historyTargetId ?? 'нет'} ({(item.historyConfidence ?? 0).toFixed(2)}).
                       </Text>
                       <Text size="sm">
-                        Ранний триггер: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.
+                        Ранний сигнал: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.
+                      </Text>
+                      <Text size="sm">
+                        Загрузка: baseline {formatLead(item.baselineWaitMs)}, факт {formatLead(item.actualWaitMs)}, экономия {formatLead(item.savedWaitMs)}. Лишних prefetch перед кликом: {item.wastedPrefetches}.
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        Ресурс: {item.requestUrl} · {item.requestSummary}
                       </Text>
                       <Text size="sm" c="dimmed">
                         {explainSource(item)}
@@ -372,7 +390,7 @@ const PredictorRuntimePanel = () => {
                 ))
             ) : (
               <Text size="sm" c="dimmed">
-                Пока нет кликов в активной сессии. Сначала запусти сессию и открой несколько карточек.
+                Пока нет кликов в активной сессии. Сначала запусти сессию и пройди несколько переходов по каталогу.
               </Text>
             )}
           </Stack>
