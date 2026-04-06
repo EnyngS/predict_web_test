@@ -136,6 +136,10 @@ const PredictorRuntimePanel = () => {
   const runtime = useDemoPredictorRuntime();
   const prediction = predictor.prediction;
   const history = prediction.history;
+  const alarm = predictor.metrics.alarm;
+  const firedTriggers = alarm.tp + alarm.fp;
+  const usefulTriggerRate = firedTriggers > 0 ? alarm.tp / firedTriggers : 0;
+  const wastedTriggerRate = firedTriggers > 0 ? alarm.fp / firedTriggers : 0;
   const sessionDurationMs =
     runtime.startedAt === null
       ? null
@@ -148,8 +152,9 @@ const PredictorRuntimePanel = () => {
           <Stack gap={2}>
             <Text fw={700}>Настройки и метрики предиктора</Text>
             <Text size="sm" c="dimmed">
-              Ниже разделены две разные проверки: попадание прогноза в момент клика и ранний триггер,
-              который модель успела выдать заранее при confidence не ниже порога.
+              Главный блок ниже отвечает на практический вопрос: сколько раз модель перешла порог
+              уверенности и запрос был бы отправлен заранее, и в какой доле случаев это оказалось
+              полезным.
             </Text>
           </Stack>
           <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
@@ -252,48 +257,79 @@ const PredictorRuntimePanel = () => {
           </Stack>
         </Card>
 
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
-          <StatCard
-            label="Точность в момент клика"
-            value={`${percent(predictor.metrics.click.accuracy)}%`}
-            hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов совпали с прогнозом, взятым ровно в момент клика`}
-          />
-          <StatCard
-            label="Срабатываний раннего триггера"
-            value={String(predictor.alarmStats.fired)}
-            hint={`TP ${predictor.metrics.alarm.tp}, FP ${predictor.metrics.alarm.fp}, FN ${predictor.metrics.alarm.fn}`}
-          />
-          <StatCard
-            label="Точность раннего триггера"
-            value={`${percent(predictor.metrics.alarm.precision)}%`}
-            hint="Из всех заранее сработавших триггеров какая доля оказалась правильной"
-          />
-          <StatCard
-            label="Полнота раннего триггера"
-            value={`${percent(predictor.metrics.alarm.recall)}%`}
-            hint="Какую долю реальных кликов триггер успел поймать заранее"
-          />
-          <StatCard
-            label="Средний lead триггера"
-            value={formatLead(predictor.metrics.alarm.avgLeadTimeMs)}
-            hint="За сколько миллисекунд до клика ранний триггер успевал сработать"
-          />
-          <StatCard
-            label="History override rate"
-            value={`${percent(predictor.metrics.history.overrideRate)}%`}
-            hint="Как часто history меняла итог относительно решения мыши"
-          />
-          <StatCard
-            label="Наблюдений истории"
-            value={String(history.observationCount)}
-            hint={`контекст длиной ${history.sequenceLength}, support ${history.support.toFixed(2)}`}
-          />
-          <StatCard
-            label="Последнее действие"
-            value={predictor.historyLastTargetId ?? 'нет'}
-            hint={`history model: ${history.model ?? 'нет'}`}
-          />
-        </SimpleGrid>
+        <Card withBorder padding="sm" radius="md">
+          <Stack gap="sm">
+            <Text fw={600} size="sm">
+              Ранний триггер и расход запросов
+            </Text>
+            <Text size="sm" c="dimmed">
+              Триггер считается только в тот момент, когда confidence превысил порог. Именно эти
+              случаи важны для prefetch или preload, потому что именно они расходуют ресурс.
+            </Text>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+              <StatCard
+                label="Порог триггера"
+                value={`${Math.round(runtime.config.intentMinConfidence * 100)}%`}
+                hint="Ниже этого confidence ранний запрос не отправляется"
+              />
+              <StatCard
+                label="Сработавших триггеров"
+                value={String(firedTriggers)}
+                hint={`Всего случаев, когда модель превысила порог до клика: TP ${alarm.tp}, FP ${alarm.fp}`}
+              />
+              <StatCard
+                label="Полезные триггеры"
+                value={String(alarm.tp)}
+                hint="Триггер сработал, и пользователь потом действительно кликнул в эту цель"
+              />
+              <StatCard
+                label="Пустые триггеры"
+                value={String(alarm.fp)}
+                hint="Триггер сработал, ресурс был бы потрачен, но клик это не подтвердил"
+              />
+              <StatCard
+                label="Доля полезных"
+                value={`${percent(usefulTriggerRate)}%`}
+                hint="Какая доля сработавших триггеров реально окупилась"
+              />
+              <StatCard
+                label="Доля пустых"
+                value={`${percent(wastedTriggerRate)}%`}
+                hint="Какая доля сработавших триггеров ушла бы в лишние запросы"
+              />
+              <StatCard
+                label="Клики без триггера"
+                value={String(alarm.fn)}
+                hint="Сколько реальных кликов произошли без раннего уверенного сигнала"
+              />
+              <StatCard
+                label="Покрытие кликов"
+                value={`${percent(alarm.recall)}%`}
+                hint="Какую долю реальных кликов триггер успел поймать заранее"
+              />
+              <StatCard
+                label="Средний lead триггера"
+                value={formatLead(alarm.avgLeadTimeMs)}
+                hint="За сколько миллисекунд до клика ранний триггер успевал сработать"
+              />
+              <StatCard
+                label="Точность в момент клика"
+                value={`${percent(predictor.metrics.click.accuracy)}%`}
+                hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов совпали с прогнозом, взятым ровно в момент клика`}
+              />
+              <StatCard
+                label="Наблюдений истории"
+                value={String(history.observationCount)}
+                hint={`контекст длиной ${history.sequenceLength}, support ${history.support.toFixed(2)}`}
+              />
+              <StatCard
+                label="Последнее действие"
+                value={predictor.historyLastTargetId ?? 'нет'}
+                hint={`history model: ${history.model ?? 'нет'}`}
+              />
+            </SimpleGrid>
+          </Stack>
+        </Card>
 
         <Card withBorder padding="sm" radius="md">
           <Stack gap={4}>

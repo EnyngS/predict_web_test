@@ -46,7 +46,7 @@ export type DemoPredictorRuntimeConfig = {
 export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
   defaultStrategy: 'hybrid-neural',
   candidateCount: 6,
-  intentMinConfidence: 0.72,
+  intentMinConfidence: 0.6,
   behavior: {
     throttleMs: 70,
     sampleWindowMs: 1000,
@@ -125,6 +125,16 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     autoStart: false,
     alarmMinConfidence: DEMO_PREDICTOR_CONFIG.intentMinConfidence,
     candidateCount: DEMO_PREDICTOR_CONFIG.candidateCount,
+    history: {
+      neural: {
+        maxSequenceLength: 5,
+        maxTargetCount: demoPredictorActionIds.length + 2,
+        learningRate: 0.01,
+        trainingStepsPerClick: 1,
+        warmupMinObservations: 12,
+        hybridHistoryWeightMax: 0.35,
+      },
+    },
     behavior: DEMO_PREDICTOR_CONFIG.behavior,
   });
 
@@ -182,6 +192,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   }, []);
 
   const startSession = useCallback(() => {
+    predictor.stop();
     predictor.reset();
     predictor.start();
     setSessionStatus('running');
@@ -199,8 +210,8 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   }, [predictor]);
 
   const resetSession = useCallback(() => {
-    predictor.reset();
     predictor.stop();
+    predictor.reset();
     setSessionStatus('idle');
     setStartedAt(null);
     setFinishedAt(null);

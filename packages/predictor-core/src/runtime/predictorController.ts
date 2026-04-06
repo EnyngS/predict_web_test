@@ -1,6 +1,7 @@
-﻿import {
+import {
   CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
+  EARLY_SIGNAL_HOLD_MS,
   MOVE_THROTTLE_MS,
   PREDICTION_INTERVAL_MS,
   SAMPLE_WINDOW_MS,
@@ -48,6 +49,11 @@ type PredictorControllerCallbacks = {
   onMetricsChange?: (metrics: PredictorRuntimeMetrics) => void;
 };
 
+type HeldPrediction = {
+  prediction: PredictionSnapshot;
+  expiresAt: number;
+};
+
 const capList = <T,>(items: T[], limit = MAX_DIAGNOSTIC_ITEMS) =>
   items.length > limit ? items.slice(items.length - limit) : items;
 
@@ -92,6 +98,17 @@ const toAlarmOutcomes = (
     leadMs,
   };
 };
+
+const toExpiredAlarmOutcome = (alarm: {
+  firedAt: number;
+  targetId: string;
+  confidence: number;
+}): AlarmOutcome => ({
+  type: 'FP',
+  tAlarm: alarm.firedAt,
+  predictedTargetId: alarm.targetId,
+  confidence: alarm.confidence,
+});
 
 const isHistoryOverride = (prediction: PredictionSnapshot) =>
   (prediction.strategy === 'hybrid' ||
@@ -207,6 +224,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly candidateCount: number;
   private readonly hybrid?: HybridStrategyOptions;
   private readonly alarmMinConfidence: number;
+  private readonly earlySignalHoldMs = EARLY_SIGNAL_HOLD_MS;
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
@@ -220,6 +238,7 @@ export class PredictorController<ActionId extends string = string> {
   private alarmOutcomes: AlarmOutcome[] = [];
   private historySaveTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private tickTimer: ReturnType<typeof globalThis.setInterval> | null = null;
+  private heldPrediction: HeldPrediction | null = null;
 
   private state: PredictorControllerState;
 
@@ -494,34 +513,51 @@ export class PredictorController<ActionId extends string = string> {
     this.behaviorTracker.start();
     this.tickTimer = globalThis.setInterval(() => {
       const now = Date.now();
+      const moveEventCount = this.behaviorTracker
+        .getRecentEvents(this.sampleWindowMs)
+        .filter((event) => event.type === 'move').length;
       const nextPrediction = this.buildPrediction({ moveOnly: true });
+      const effectivePrediction = this.resolveHeldPrediction(
+        nextPrediction,
+        moveEventCount,
+        now,
+      );
       const canArmAlarm =
-        Boolean(nextPrediction.predictedTargetId) &&
-        (nextPrediction.confidence ?? 0) >= this.alarmMinConfidence;
+        Boolean(effectivePrediction.predictedTargetId) &&
+        (effectivePrediction.confidence ?? 0) >= this.alarmMinConfidence;
       const tickResult = this.alarmPolicy.updateTick({
-        targetId: canArmAlarm ? nextPrediction.predictedTargetId : null,
-        confidence: nextPrediction.confidence,
+        targetId: canArmAlarm ? effectivePrediction.predictedTargetId : null,
+        confidence: effectivePrediction.confidence,
         t: now,
       });
+      if (tickResult.expiredAlarm) {
+        this.alarmOutcomes = capList([
+          ...this.alarmOutcomes,
+          toExpiredAlarmOutcome(tickResult.expiredAlarm),
+        ]);
+      }
       const nextMetrics: PredictorRuntimeMetrics = {
         ...this.state.metrics,
         ticks: this.state.metrics.ticks + 1,
+        alarm: tickResult.expiredAlarm
+          ? computeAlarmMetrics(this.alarmOutcomes)
+          : this.state.metrics.alarm,
         history: updateHistoryMetrics(
           this.state.metrics,
           this.state.strategy,
-          nextPrediction,
+          effectivePrediction,
         ),
       };
 
-      this.emitPrediction(nextPrediction);
+      this.emitPrediction(effectivePrediction);
       this.emitMetrics(nextMetrics);
       this.setState({
-        prediction: nextPrediction,
+        prediction: effectivePrediction,
         metrics: nextMetrics,
         alarmState: tickResult.state,
         alarmStats: tickResult.stats,
       });
-      this.fireIntents(nextPrediction);
+      this.fireIntents(effectivePrediction);
     }, this.predictionIntervalMs);
   }
 
@@ -617,6 +653,36 @@ export class PredictorController<ActionId extends string = string> {
 
   private emitMetrics(metrics: PredictorRuntimeMetrics) {
     this.callbacks.onMetricsChange?.(metrics);
+  }
+
+  private resolveHeldPrediction(
+    nextPrediction: PredictionSnapshot,
+    moveEventCount: number,
+    now: number,
+  ) {
+    const isConfident =
+      Boolean(nextPrediction.predictedTargetId) &&
+      (nextPrediction.confidence ?? 0) >= this.alarmMinConfidence;
+
+    if (isConfident) {
+      this.heldPrediction = {
+        prediction: nextPrediction,
+        expiresAt: now + this.earlySignalHoldMs,
+      };
+      return nextPrediction;
+    }
+
+    if (moveEventCount > 0) {
+      this.heldPrediction = null;
+      return nextPrediction;
+    }
+
+    if (this.heldPrediction && now <= this.heldPrediction.expiresAt) {
+      return this.heldPrediction.prediction;
+    }
+
+    this.heldPrediction = null;
+    return nextPrediction;
   }
 
   private setState(nextState: Partial<PredictorControllerState>) {

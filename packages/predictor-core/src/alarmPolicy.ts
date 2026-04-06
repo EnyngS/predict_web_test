@@ -30,6 +30,7 @@ export type AlarmStats = {
 
 export type AlarmTickResult = {
   firedAlarm?: AlarmInstance;
+  expiredAlarm?: AlarmInstance;
   reason: AlarmReason;
   state: AlarmStateSnapshot;
   stats: AlarmStats;
@@ -86,13 +87,19 @@ export class AlarmPolicy {
     const targetId = prediction.targetId;
     const confidence = prediction.confidence ?? 0;
     let firedAlarm: AlarmInstance | undefined;
+    let expiredAlarm: AlarmInstance | undefined;
 
     if (!targetId) {
+      if (this.alarm) {
+        expiredAlarm = this.alarm;
+        this.stats.resolvedFPExpired += 1;
+      }
       this.status = 'idle';
       this.alarm = null;
-      this.lastReason = 'no-target';
+      this.lastReason = expiredAlarm ? 'expired' : 'no-target';
       return {
         firedAlarm,
+        expiredAlarm,
         reason: this.lastReason,
         state: this.getState(),
         stats: { ...this.stats },
@@ -105,10 +112,16 @@ export class AlarmPolicy {
       this.lastReason = 'armed';
       return {
         firedAlarm,
+        expiredAlarm,
         reason: this.lastReason,
         state: this.getState(),
         stats: { ...this.stats },
       };
+    }
+
+    if (this.alarm) {
+      expiredAlarm = this.alarm;
+      this.stats.resolvedFPExpired += 1;
     }
 
     const alarm: AlarmInstance = {
@@ -124,6 +137,7 @@ export class AlarmPolicy {
 
     return {
       firedAlarm,
+      expiredAlarm,
       reason: this.lastReason,
       state: this.getState(),
       stats: { ...this.stats },

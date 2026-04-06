@@ -64,6 +64,29 @@ test('predictTopK returns a sorted list of known targets', async () => {
   model.destroy();
 });
 
+test('neural history follows a simple A->B->C cycle without sticking to one class', async () => {
+  const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
+    maxSequenceLength: 5,
+    embeddingDim: 8,
+    gruUnits: 16,
+    learningRate: 0.01,
+    trainingStepsPerClick: 1,
+    maxTargetCount: 8,
+  });
+
+  for (let cycle = 0; cycle < 30; cycle += 1) {
+    await model.recordClick('A');
+    await model.recordClick('B');
+    await model.recordClick('C');
+  }
+
+  assert.equal(model.predictNext(['A']).predictedTargetId, 'B');
+  assert.equal(model.predictNext(['A', 'B']).predictedTargetId, 'C');
+  assert.equal(model.predictNext(['A', 'B', 'C']).predictedTargetId, 'A');
+
+  model.destroy();
+});
+
 test('neural history survives serialize/hydrate roundtrip', async () => {
   const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 4,

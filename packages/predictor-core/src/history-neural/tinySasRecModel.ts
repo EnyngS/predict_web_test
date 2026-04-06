@@ -25,11 +25,19 @@ const DEFAULT_CONFIG: NeuralHistoryModelConfig = {
   maxTargetCount: 256,
 };
 
+const REPLAY_BUFFER_SIZE = 48;
+const REPLAY_BATCH_SIZE = 6;
+
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
 
 const uniqueIds = (values: string[]) =>
   Array.from(new Set(values.filter(Boolean)));
+
+type ReplayExample = {
+  historySequence: number[];
+  targetIndex: number;
+};
 
 const resolveConfig = (
   options?: TinySasRecHistoryModelOptions,
@@ -79,6 +87,7 @@ const createModel = (config: NeuralHistoryModelConfig): tf.LayersModel => {
     inputDim: config.maxTargetCount + 1,
     outputDim: config.embeddingDim,
     name: 'target_embedding',
+    maskZero: true,
   }).apply(historyInput) as tf.SymbolicTensor;
 
   const encoded = tf.layers.gru({
@@ -141,6 +150,7 @@ export class TinySasRecHistoryModel {
   private lastTargetId: string | null = null;
   private modelWeights: SerializedModelWeight[] | null = null;
   private model: tf.LayersModel | null = null;
+  private replayBuffer: ReplayExample[] = [];
 
   constructor(
     storageKey: string,
@@ -329,17 +339,25 @@ export class TinySasRecHistoryModel {
   }
 
   private async trainOnSequence(historyBeforeClick: string[], targetIndex: number) {
-    const historySequence = this.encodeSequence(historyBeforeClick);
+    const currentExample: ReplayExample = {
+      historySequence: this.encodeSequence(historyBeforeClick),
+      targetIndex,
+    };
+    const batch = [currentExample, ...this.sampleReplayExamples(REPLAY_BATCH_SIZE - 1)];
     const historyTensor = tf.tensor2d(
-      [historySequence],
-      [1, this.config.maxSequenceLength],
+      batch.map((item) => item.historySequence),
+      [batch.length, this.config.maxSequenceLength],
       'int32',
     );
-    const labelRow = Array.from(
-      { length: this.config.maxTargetCount + 1 },
-      (_, index) => (index === targetIndex ? 1 : 0),
+    const labelTensor = tf.tensor2d(
+      batch.map((item) =>
+        Array.from(
+          { length: this.config.maxTargetCount + 1 },
+          (_, index) => (index === item.targetIndex ? 1 : 0),
+        ),
+      ),
+      [batch.length, this.config.maxTargetCount + 1],
     );
-    const labelTensor = tf.tensor2d([labelRow], [1, this.config.maxTargetCount + 1]);
     const model = this.ensureModel();
 
     try {
@@ -348,6 +366,7 @@ export class TinySasRecHistoryModel {
         this.trainedSteps += 1;
       }
       this.modelWeights = serializeWeights(model);
+      this.pushReplayExample(currentExample);
     } finally {
       historyTensor.dispose();
       labelTensor.dispose();
@@ -457,6 +476,25 @@ export class TinySasRecHistoryModel {
     return this.config.hybridHistoryWeightMax * progress;
   }
 
+  private sampleReplayExamples(limit: number) {
+    if (limit <= 0 || this.replayBuffer.length === 0) {
+      return [];
+    }
+
+    return this.replayBuffer.slice(-limit);
+  }
+
+  private pushReplayExample(example: ReplayExample) {
+    this.replayBuffer.push({
+      historySequence: [...example.historySequence],
+      targetIndex: example.targetIndex,
+    });
+
+    if (this.replayBuffer.length > REPLAY_BUFFER_SIZE) {
+      this.replayBuffer.splice(0, this.replayBuffer.length - REPLAY_BUFFER_SIZE);
+    }
+  }
+
   private resetMemory() {
     this.recentTargets = [];
     this.targetIds = [];
@@ -464,6 +502,7 @@ export class TinySasRecHistoryModel {
     this.trainedSteps = 0;
     this.lastTargetId = null;
     this.modelWeights = null;
+    this.replayBuffer = [];
     if (this.model) {
       this.model.dispose();
       this.model = null;
