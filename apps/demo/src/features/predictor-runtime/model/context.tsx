@@ -81,8 +81,6 @@ export type DemoPredictorRuntimeValue = {
   finishedAt: number | null;
   openedTargetId: DemoPredictorActionId | null;
   prefetchedAtByTargetId: Partial<Record<DemoPredictorActionId, number>>;
-  signalCount: number;
-  clicksWithSignal: number;
   recentClicks: DemoPredictorClickLogItem[];
   startSession: () => void;
   finishSession: () => void;
@@ -104,7 +102,7 @@ const MAX_CLICK_LOG = 24;
 const capList = <T,>(items: T[], limit: number) =>
   items.length > limit ? items.slice(items.length - limit) : items;
 
-const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
+export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [sessionStatus, setSessionStatus] =
     useState<DemoPredictorSessionStatus>('idle');
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -114,62 +112,60 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [prefetchedAtByTargetId, setPrefetchedAtByTargetId] = useState<
     Partial<Record<DemoPredictorActionId, number>>
   >({});
-  const [signalCount, setSignalCount] = useState(0);
-  const [clicksWithSignal, setClicksWithSignal] = useState(0);
   const [recentClicks, setRecentClicks] = useState<DemoPredictorClickLogItem[]>([]);
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
-  const prefetchedAtRef = useRef<Partial<Record<DemoPredictorActionId, number>>>({});
 
   useEffect(() => {
     sessionStatusRef.current = sessionStatus;
   }, [sessionStatus]);
 
-  useEffect(() => {
-    prefetchedAtRef.current = prefetchedAtByTargetId;
-  }, [prefetchedAtByTargetId]);
-
   const predictor = usePredictor<DemoPredictorActionId>({
     strategy: DEMO_PREDICTOR_CONFIG.defaultStrategy,
     autoStart: false,
+    alarmMinConfidence: DEMO_PREDICTOR_CONFIG.intentMinConfidence,
     candidateCount: DEMO_PREDICTOR_CONFIG.candidateCount,
     behavior: DEMO_PREDICTOR_CONFIG.behavior,
   });
 
   const markIntent = useCallback((targetId: DemoPredictorActionId) => {
-    const now = Date.now();
     setPrefetchedAtByTargetId((current) => ({
       ...current,
-      [targetId]: now,
+      [targetId]: Date.now(),
     }));
-
-    if (sessionStatusRef.current !== 'running') return;
-    setSignalCount((current) => current + 1);
   }, []);
 
   const markOpen = useCallback((targetId: DemoPredictorActionId, result: PredictorActionResult) => {
+    const clickTime = Date.now();
+    const triggerOutcome = result.outcomes.find(
+      (outcome) => outcome.type === 'TP' || outcome.type === 'FP',
+    );
+    const hadSignal = Boolean(triggerOutcome);
+    const leadMs =
+      triggerOutcome?.type === 'TP'
+        ? triggerOutcome.leadTimeMs ?? null
+        : typeof triggerOutcome?.tAlarm === 'number' &&
+          typeof triggerOutcome?.tClick === 'number'
+          ? triggerOutcome.tClick - triggerOutcome.tAlarm
+          : null;
+
     setOpenedTargetId(targetId);
 
     if (sessionStatusRef.current !== 'running') return;
-
-    const hadSignal = Boolean(prefetchedAtRef.current[targetId]);
-    if (hadSignal) {
-      setClicksWithSignal((current) => current + 1);
-    }
 
     setRecentClicks((current) =>
       capList(
         [
           ...current,
           {
-            t: Date.now(),
+            t: clickTime,
             source: result.prediction.source,
             actualTargetId: targetId,
             predictedTargetId: result.prediction.predictedTargetId,
             confidence: result.prediction.confidence,
             isCorrect: result.click.isCorrect,
             hadSignal,
-            leadMs: result.click.leadMs ?? null,
+            leadMs,
             mouseTargetId: result.prediction.mouse.predictedTargetId,
             mouseConfidence: result.prediction.mouse.confidence,
             historyTargetId: result.prediction.history.predictedTargetId,
@@ -193,8 +189,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setFinishedAt(null);
     setOpenedTargetId(null);
     setPrefetchedAtByTargetId({});
-    setSignalCount(0);
-    setClicksWithSignal(0);
     setRecentClicks([]);
   }, [predictor]);
 
@@ -212,8 +206,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setFinishedAt(null);
     setOpenedTargetId(null);
     setPrefetchedAtByTargetId({});
-    setSignalCount(0);
-    setClicksWithSignal(0);
     setRecentClicks([]);
   }, [predictor]);
 
@@ -225,8 +217,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       finishedAt,
       openedTargetId,
       prefetchedAtByTargetId,
-      signalCount,
-      clicksWithSignal,
       recentClicks,
       startSession,
       finishSession,
@@ -235,7 +225,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       markOpen,
     }),
     [
-      clicksWithSignal,
       finishSession,
       finishedAt,
       markIntent,
@@ -245,7 +234,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       recentClicks,
       resetSession,
       sessionStatus,
-      signalCount,
       startSession,
       startedAt,
     ],
@@ -260,7 +248,6 @@ const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   );
 };
 
-export { DemoPredictorProvider };
 export default DemoPredictorProvider;
 export const useDemoPredictor = usePredictorValue;
 export const useDemoPredictorAction = usePredictorAction;

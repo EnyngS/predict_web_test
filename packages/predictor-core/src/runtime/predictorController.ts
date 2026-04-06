@@ -161,6 +161,7 @@ export type PredictorControllerState = {
 export type PredictorControllerOptions<ActionId extends string = string> = {
   strategy?: PredictorStrategy;
   autoStart?: boolean;
+  alarmMinConfidence?: number;
   candidateCount?: number;
   hybrid?: HybridStrategyOptions;
   actions?: PredictorActionsConfig<ActionId>;
@@ -205,6 +206,7 @@ export class PredictorController<ActionId extends string = string> {
 
   private readonly candidateCount: number;
   private readonly hybrid?: HybridStrategyOptions;
+  private readonly alarmMinConfidence: number;
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
@@ -271,6 +273,7 @@ export class PredictorController<ActionId extends string = string> {
 
     this.candidateCount = Math.max(1, options.candidateCount ?? CANDIDATE_COUNT);
     this.hybrid = options.hybrid;
+    this.alarmMinConfidence = Math.max(0, options.alarmMinConfidence ?? 0);
     this.sampleWindowMs = options.behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
     this.predictionIntervalMs =
       options.behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
@@ -492,8 +495,11 @@ export class PredictorController<ActionId extends string = string> {
     this.tickTimer = globalThis.setInterval(() => {
       const now = Date.now();
       const nextPrediction = this.buildPrediction({ moveOnly: true });
+      const canArmAlarm =
+        Boolean(nextPrediction.predictedTargetId) &&
+        (nextPrediction.confidence ?? 0) >= this.alarmMinConfidence;
       const tickResult = this.alarmPolicy.updateTick({
-        targetId: nextPrediction.predictedTargetId,
+        targetId: canArmAlarm ? nextPrediction.predictedTargetId : null,
         confidence: nextPrediction.confidence,
         t: now,
       });

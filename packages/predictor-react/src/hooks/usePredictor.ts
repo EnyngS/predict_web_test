@@ -98,6 +98,7 @@ export const usePredictor = <ActionId extends string = string>(
       options.behavior?.predictionIntervalMs,
       options.behavior?.sampleWindowMs,
       options.behavior?.throttleMs,
+      options.alarmMinConfidence,
       options.candidateCount,
       options.history?.decay,
       options.history?.decayFactor,

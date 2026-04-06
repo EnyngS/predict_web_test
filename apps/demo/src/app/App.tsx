@@ -1,5 +1,5 @@
-﻿import { BehaviorTrackerGate } from '../features/behavior-tracking/ui/BehaviorTrackerGate';
-import DemoPredictorProvider from '../features/predictor-runtime/model/context';
+import { BehaviorTrackerGate } from '../features/behavior-tracking/ui/BehaviorTrackerGate';
+import { DemoPredictorProvider } from '../features/predictor-runtime/model/context';
 import { AppShellLayout } from '../widgets/layout/ui/AppShellLayout';
 import { MantineProvider } from './providers/MantineProvider';
 import { RouterProvider } from './providers/RouterProvider';

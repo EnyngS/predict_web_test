@@ -91,7 +91,7 @@ const explainSource = (item: {
   }
 
   if (item.source === 'history-prior' || item.source === 'history-neural') {
-    return `Итог взят из истории: ${item.historyTargetId ?? 'нет'} (${(item.historyConfidence ?? 0).toFixed(2)}).`;
+    return `Итог взят из history-модели: ${item.historyTargetId ?? 'нет'} (${(item.historyConfidence ?? 0).toFixed(2)}).`;
   }
 
   if (item.source === 'hybrid-prior' || item.source === 'hybrid-neural') {
@@ -136,9 +136,6 @@ const PredictorRuntimePanel = () => {
   const runtime = useDemoPredictorRuntime();
   const prediction = predictor.prediction;
   const history = prediction.history;
-
-  const signalHitRate =
-    runtime.signalCount > 0 ? runtime.clicksWithSignal / runtime.signalCount : 0;
   const sessionDurationMs =
     runtime.startedAt === null
       ? null
@@ -151,8 +148,8 @@ const PredictorRuntimePanel = () => {
           <Stack gap={2}>
             <Text fw={700}>Настройки и метрики предиктора</Text>
             <Text size="sm" c="dimmed">
-              Здесь «intent» означает ранний сигнал до клика: модель уже достаточно уверена и можно
-              заранее сделать preload или prefetch.
+              Ниже разделены две разные проверки: попадание прогноза в момент клика и ранний триггер,
+              который модель успела выдать заранее при confidence не ниже порога.
             </Text>
           </Stack>
           <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
@@ -216,9 +213,9 @@ const PredictorRuntimePanel = () => {
             hint="На сколько раньше берётся prediction для сравнения с фактом"
           />
           <StatCard
-            label="Порог раннего сигнала"
+            label="Порог раннего триггера"
             value={`${Math.round(runtime.config.intentMinConfidence * 100)}%`}
-            hint="Ниже порога ранний сигнал не срабатывает"
+            hint="Ниже этого confidence ранний триггер не считается"
           />
         </SimpleGrid>
 
@@ -257,34 +254,34 @@ const PredictorRuntimePanel = () => {
 
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
           <StatCard
-            label="Точность по кликам"
+            label="Точность в момент клика"
             value={`${percent(predictor.metrics.click.accuracy)}%`}
-            hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов предсказаны верно`}
+            hint={`${predictor.metrics.click.correct} из ${predictor.metrics.click.total} кликов совпали с прогнозом, взятым ровно в момент клика`}
           />
           <StatCard
-            label="Точность раннего сигнала"
+            label="Срабатываний раннего триггера"
+            value={String(predictor.alarmStats.fired)}
+            hint={`TP ${predictor.metrics.alarm.tp}, FP ${predictor.metrics.alarm.fp}, FN ${predictor.metrics.alarm.fn}`}
+          />
+          <StatCard
+            label="Точность раннего триггера"
             value={`${percent(predictor.metrics.alarm.precision)}%`}
-            hint="Насколько часто ранний сигнал был правильным"
+            hint="Из всех заранее сработавших триггеров какая доля оказалась правильной"
           />
           <StatCard
-            label="Полнота раннего сигнала"
+            label="Полнота раннего триггера"
             value={`${percent(predictor.metrics.alarm.recall)}%`}
-            hint="Какую долю нужных кликов сигнал успел поймать заранее"
+            hint="Какую долю реальных кликов триггер успел поймать заранее"
           />
           <StatCard
-            label="Среднее время до клика"
+            label="Средний lead триггера"
             value={formatLead(predictor.metrics.alarm.avgLeadTimeMs)}
-            hint="За сколько миллисекунд до клика модель успевала подать ранний сигнал"
-          />
-          <StatCard
-            label="Ранних сигналов"
-            value={String(runtime.signalCount)}
-            hint={`после сигнала был клик в ${percent(signalHitRate)}% случаев`}
+            hint="За сколько миллисекунд до клика ранний триггер успевал сработать"
           />
           <StatCard
             label="History override rate"
             value={`${percent(predictor.metrics.history.overrideRate)}%`}
-            hint="Как часто история меняла итог относительно решения мыши"
+            hint="Как часто history меняла итог относительно решения мыши"
           />
           <StatCard
             label="Наблюдений истории"
@@ -304,8 +301,7 @@ const PredictorRuntimePanel = () => {
               Последние реальные клики
             </Text>
             <Text size="sm" c="dimmed">
-              Это главный блок для чтения поведения модели: что решила мышь, что решила history,
-              какой итог вышел и был ли ранний сигнал до клика.
+              Здесь видно, что было в момент клика: что решила мышь, что решила history, какой итог получился и был ли заранее ранний триггер.
             </Text>
             {runtime.recentClicks.length ? (
               runtime.recentClicks
@@ -330,7 +326,7 @@ const PredictorRuntimePanel = () => {
                         Mouse: {item.mouseTargetId ?? 'нет'} ({(item.mouseConfidence ?? 0).toFixed(2)}). History {item.historyModel ?? 'нет'}: {item.historyTargetId ?? 'нет'} ({(item.historyConfidence ?? 0).toFixed(2)}).
                       </Text>
                       <Text size="sm">
-                        Ранний сигнал: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.
+                        Ранний триггер: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.
                       </Text>
                       <Text size="sm" c="dimmed">
                         {explainSource(item)}
