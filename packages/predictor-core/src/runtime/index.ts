@@ -1,1 +1,2 @@
-﻿export * from './predictorController';
+export * from './kinematicIntentGate';
+export * from './predictorController';

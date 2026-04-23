@@ -18,6 +18,7 @@ import {
   type PredictorStrategy,
   type AlarmStateSnapshot,
   type AlarmStats,
+  type RawEvent,
   type TargetLayout,
 } from '@diplom/predictor-core';
 
@@ -61,6 +62,7 @@ export type PredictorHandle<ActionId extends string = string> = {
   resetHistory: () => Promise<void>;
   registerTargetRef: (targetId: ActionId) => (node: HTMLElement | null) => void;
   getLayout: () => TargetLayout[];
+  getRecentEvents: (windowMs?: number, endTimeMs?: number) => RawEvent[];
   prediction: PredictionSnapshot;
   metrics: PredictorRuntimeMetrics;
   alarmState: AlarmStateSnapshot;
@@ -95,6 +97,15 @@ export const usePredictor = <ActionId extends string = string>(
     [
       options.behavior?.clickPredictionLeadMs,
       options.behavior?.eventSource,
+      options.behavior?.kinematicGate?.enabled,
+      options.behavior?.kinematicGate?.windowMs,
+      options.behavior?.kinematicGate?.minMoveEvents,
+      options.behavior?.kinematicGate?.minAlignment,
+      options.behavior?.kinematicGate?.minClosing,
+      options.behavior?.kinematicGate?.minScore,
+      options.behavior?.kinematicGate?.minBallisticSpeed,
+      options.behavior?.kinematicGate?.minDecelerationSpeed,
+      options.behavior?.kinematicGate?.nearTargetDistance,
       options.behavior?.predictionIntervalMs,
       options.behavior?.sampleWindowMs,
       options.behavior?.throttleMs,
@@ -212,6 +223,7 @@ export const usePredictor = <ActionId extends string = string>(
     resetHistory: controller.resetHistory,
     registerTargetRef,
     getLayout: controller.getLayout,
+    getRecentEvents: controller.getRecentEvents,
     prediction: state.prediction,
     metrics: state.metrics,
     alarmState: state.alarmState,
@@ -222,8 +234,3 @@ export const usePredictor = <ActionId extends string = string>(
     actions: actionsApi,
   };
 };
-
-
-
-
-

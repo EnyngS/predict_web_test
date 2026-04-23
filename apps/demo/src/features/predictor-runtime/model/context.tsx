@@ -14,6 +14,7 @@ import {
   definePredictorActionIds,
   type PredictionSnapshot,
   type PredictorActionResult,
+  type PredictorIntentContext,
   usePredictor,
 } from '@diplom/predictor-react';
 
@@ -40,7 +41,30 @@ export type DemoPredictorRuntimeConfig = {
     sampleWindowMs: number;
     predictionIntervalMs: number;
     clickPredictionLeadMs: number;
+    kinematicGate: {
+      enabled: true;
+      windowMs: number;
+      minMoveEvents: number;
+      minAlignment: number;
+      minClosing: number;
+      minScore: number;
+      minBallisticSpeed: number;
+      minDecelerationSpeed: number;
+      nearTargetDistance: number;
+    };
   };
+};
+
+const KINEMATIC_GATE = {
+  enabled: true as const,
+  windowMs: 550,
+  minMoveEvents: 2,
+  minAlignment: 0.45,
+  minClosing: 0.04,
+  minScore: 0.48,
+  minBallisticSpeed: 0.08,
+  minDecelerationSpeed: 0.02,
+  nearTargetDistance: 0.07,
 };
 
 export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
@@ -52,9 +76,9 @@ export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
     sampleWindowMs: 1000,
     predictionIntervalMs: 200,
     clickPredictionLeadMs: 0,
+    kinematicGate: KINEMATIC_GATE,
   },
 };
-
 export const DEMO_CATALOG_REQUESTS: Record<
   DemoPredictorActionId,
   {
@@ -116,6 +140,7 @@ type DemoPrefetchEntry = {
   promise: Promise<DemoMeasuredRequest>;
 };
 
+
 export type DemoPrefetchStats = {
   requestsStarted: number;
   tp: number;
@@ -171,7 +196,7 @@ export type DemoPredictorRuntimeValue = {
   startSession: () => void;
   finishSession: () => void;
   resetSession: () => void;
-  markIntent: (targetId: DemoPredictorActionId) => void;
+  markIntent: (context: PredictorIntentContext<DemoPredictorActionId>) => void;
   markOpen: (targetId: DemoPredictorActionId, result: PredictorActionResult) => void;
 };
 
@@ -189,6 +214,7 @@ const capList = <T,>(items: T[], limit: number) =>
   items.length > limit ? items.slice(items.length - limit) : items;
 
 const nowMs = () => globalThis.performance?.now() ?? Date.now();
+
 
 const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   requestsStarted: 0,
@@ -208,7 +234,10 @@ const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
 });
 
 const finalizePrefetchStats = (
-  stats: Omit<DemoPrefetchStats, 'pending' | 'precision' | 'recall' | 'avgBaselineWaitMs' | 'avgActualWaitMs' | 'avgSavedWaitMs'>,
+  stats: Omit<
+    DemoPrefetchStats,
+    'pending' | 'precision' | 'recall' | 'avgBaselineWaitMs' | 'avgActualWaitMs' | 'avgSavedWaitMs'
+  >,
 ): DemoPrefetchStats => {
   const precision = stats.tp + stats.fp > 0 ? stats.tp / (stats.tp + stats.fp) : 0;
   const recall = stats.totalClicks > 0 ? stats.tp / stats.totalClicks : 0;
@@ -351,18 +380,20 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     });
   }, []);
 
-  const markIntent = useCallback((targetId: DemoPredictorActionId) => {
+  const markIntent = useCallback((intentContext: PredictorIntentContext<DemoPredictorActionId>) => {
     if (sessionStatusRef.current !== 'running') return;
+
+    const targetId = intentContext.targetId;
+    const existingEntry = prefetchEntriesRef.current.get(targetId);
+    if (existingEntry) {
+      return;
+    }
+
 
     setPrefetchedAtByTargetId((current) => ({
       ...current,
       [targetId]: Date.now(),
     }));
-
-    const existingEntry = prefetchEntriesRef.current.get(targetId);
-    if (existingEntry) {
-      return;
-    }
 
     const triggeredAt = Date.now();
     const requestPromise = fetchDemoResource(targetId);
@@ -389,6 +420,8 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       targetId,
       url: entry.url,
       triggeredAt,
+      source: intentContext.prediction.source,
+      confidence: intentContext.confidence,
     });
 
     void requestPromise.then((measurement) => {
@@ -411,7 +444,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         summary: measurement.summary,
       });
     });
-  }, []);
+  }, [predictor]);
 
   const markOpen = useCallback((targetId: DemoPredictorActionId, result: PredictorActionResult) => {
     const shouldTrack = sessionStatusRef.current === 'running';
@@ -438,9 +471,9 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       const matchingEntry = prefetchEntriesRef.current.get(targetId) ?? null;
       const wasReadyBeforeClick = Boolean(
         matchingEntry &&
-          matchingEntry.status === 'ready' &&
-          typeof matchingEntry.completedAt === 'number' &&
-          matchingEntry.completedAt <= clickTime,
+        matchingEntry.status === 'ready' &&
+        typeof matchingEntry.completedAt === 'number' &&
+        matchingEntry.completedAt <= clickTime,
       );
 
       let request = matchingEntry ? await matchingEntry.promise : await fetchDemoResource(targetId);

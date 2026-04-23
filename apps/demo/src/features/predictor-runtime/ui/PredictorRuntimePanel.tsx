@@ -296,6 +296,11 @@ const PredictorRuntimePanel = () => {
                 hint="Доля кликов, для которых prefetch успел реально помочь"
               />
               <StatCard
+                label="Отсечено кинематикой"
+                value={String(predictor.metrics.intent.gatedOff)}
+                hint="Сколько ранних trigger ядро предиктора отфильтровало по слабой динамике движения"
+              />
+              <StatCard
                 label="Запросов в ожидании"
                 value={String(prefetch.pending)}
                 hint="Уже отправлены, но их исход ещё не оценён кликом или завершением сессии"

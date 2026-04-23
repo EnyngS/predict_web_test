@@ -30,7 +30,7 @@ type CatalogItemCardProps = {
   disabled: boolean;
   prefetchedAt: number | null;
   intentMinConfidence: number;
-  onIntent: (targetId: DemoPredictorActionId) => void;
+  onIntent: ReturnType<typeof useDemoPredictorRuntime>['markIntent'];
   onOpen: ReturnType<typeof useDemoPredictorRuntime>['markOpen'];
 };
 
@@ -65,9 +65,12 @@ const CatalogItemCard = ({
   onIntent,
   onOpen,
 }: CatalogItemCardProps) => {
-  const handleIntent = useCallback(() => {
-    onIntent(item.id);
-  }, [item.id, onIntent]);
+  const handleIntent = useCallback(
+    (intentContext: Parameters<ReturnType<typeof useDemoPredictorRuntime>['markIntent']>[0]) => {
+      onIntent(intentContext);
+    },
+    [onIntent],
+  );
 
   const actionConfig = useMemo(
     () => ({

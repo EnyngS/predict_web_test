@@ -1,4 +1,4 @@
-import {
+﻿import {
   CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
   EARLY_SIGNAL_HOLD_MS,
@@ -22,6 +22,12 @@ import {
   type AlarmStateSnapshot,
   type AlarmStats,
 } from '../alarmPolicy';
+import {
+  assessKinematicIntent,
+  resolveKinematicIntentGateConfig,
+  shouldApplyKinematicGate,
+  type KinematicIntentGateConfig,
+} from './kinematicIntentGate';
 import { HistoryPrior } from '../history';
 import {
   TinySasRecHistoryModel,
@@ -209,6 +215,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     sampleWindowMs?: number;
     predictionIntervalMs?: number;
     clickPredictionLeadMs?: number;
+    kinematicGate?: KinematicIntentGateConfig;
   };
 } & PredictorControllerCallbacks;
 
@@ -228,6 +235,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
+  private readonly kinematicGate: Required<KinematicIntentGateConfig>;
 
   private callbacks: PredictorControllerCallbacks;
   private staticActions: PredictorActionsConfig<ActionId>;
@@ -298,6 +306,9 @@ export class PredictorController<ActionId extends string = string> {
       options.behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
     this.clickPredictionLeadMs =
       options.behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
+    this.kinematicGate = resolveKinematicIntentGateConfig(
+      options.behavior?.kinematicGate,
+    );
     this.callbacks = {
       onPrediction: options.onPrediction,
       onMetricsChange: options.onMetricsChange,
@@ -331,6 +342,9 @@ export class PredictorController<ActionId extends string = string> {
   getState = () => this.state;
 
   getLayout = (): TargetLayout[] => this.targetRegistry.getLayout();
+
+  getRecentEvents = (windowMs?: number, endTimeMs?: number) =>
+    this.behaviorTracker.getRecentEvents(windowMs ?? this.sampleWindowMs, endTimeMs);
 
   setTargetNode = (targetId: ActionId, node: TargetNode | null) => {
     this.targetRegistry.setTargetNode(targetId, node);
@@ -635,16 +649,51 @@ export class PredictorController<ActionId extends string = string> {
       const wasActive = this.intentState[targetId] ?? false;
 
       if (shouldFireIntent && !wasActive && config.onIntent) {
-        config.onIntent({
-          targetId,
-          prediction,
-          confidence,
-          strategy: this.state.strategy,
-        });
+        if (this.isIntentAllowedByKinematics(targetId, prediction)) {
+          config.onIntent({
+            targetId,
+            prediction,
+            confidence,
+            strategy: this.state.strategy,
+          });
+        } else {
+          this.incrementIntentGatedOff();
+        }
       }
 
       this.intentState[targetId] = shouldFireIntent;
     });
+  }
+
+  private isIntentAllowedByKinematics(
+    targetId: ActionId,
+    prediction: PredictionSnapshot,
+  ) {
+    if (!this.kinematicGate.enabled) {
+      return true;
+    }
+
+    if (!shouldApplyKinematicGate(prediction.source)) {
+      return true;
+    }
+
+    const targetLayout = this.targetRegistry.getLayout().find((layout) => layout.id === targetId);
+    const recentEvents = this.behaviorTracker.getRecentEvents(
+      Math.min(this.sampleWindowMs, this.kinematicGate.windowMs),
+    );
+    return assessKinematicIntent(recentEvents, targetLayout, this.kinematicGate).allowed;
+  }
+
+  private incrementIntentGatedOff() {
+    const nextMetrics: PredictorRuntimeMetrics = {
+      ...this.state.metrics,
+      intent: {
+        gatedOff: this.state.metrics.intent.gatedOff + 1,
+      },
+    };
+
+    this.emitMetrics(nextMetrics);
+    this.setState({ metrics: nextMetrics });
   }
 
   private emitPrediction(prediction: PredictionSnapshot) {
