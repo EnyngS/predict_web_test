@@ -5,9 +5,9 @@ import type {
   AlarmStats,
   ClickMetrics,
   AlarmOutcome,
+  HeuristicModelInfo,
   PredictionModelState,
   PredictionState,
-  TrainingStats,
 } from '@diplom/predictor-core';
 import type { CandidateDebugLog } from '../model/types';
 
@@ -19,7 +19,7 @@ type Props = {
   alarmMetrics: AlarmMetrics;
   alarmState: AlarmStateSnapshot;
   alarmStats: AlarmStats;
-  trainingStats: TrainingStats | null;
+  modelInfo: HeuristicModelInfo | null;
   clickMetrics: ClickMetrics;
   debugCandidatesEnabled: boolean;
   onToggleDebugCandidates: (next: boolean) => void;
@@ -62,7 +62,7 @@ export const DebugPanel = ({
   alarmMetrics,
   alarmState,
   alarmStats,
-  trainingStats,
+  modelInfo,
   clickMetrics,
   debugCandidatesEnabled,
   onToggleDebugCandidates,
@@ -105,17 +105,12 @@ export const DebugPanel = ({
           </Text>
         </Stack>
 
-        {trainingStats ? (
+        {modelInfo ? (
           <Stack gap={2}>
             <Text size="xs">
-              train_n {trainingStats.trainCount} | val_n {trainingStats.valCount} | featureSize{' '}
-              {trainingStats.featureSize} | outputSize {trainingStats.outputSize}
+              samples {modelInfo.sampleCount} | featureSize {modelInfo.featureSize} | outputSize{' '}
+              {modelInfo.outputSize}
             </Text>
-            {trainingStats.valCount < 30 ? (
-              <Text size="xs" c="orange">
-                validation noisy
-              </Text>
-            ) : null}
           </Stack>
         ) : null}
 

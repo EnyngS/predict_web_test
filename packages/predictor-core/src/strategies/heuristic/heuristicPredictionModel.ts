@@ -1,46 +1,55 @@
-import type { TrainingEpochLog } from '../../metrics/predictionMetrics';
 import type { KeyValueStorage } from '../../storage';
 import type { CandidateTrainingSample } from '../../types';
 import { FEATURE_BASE_SIZE } from '../../features/buildFeaturePack';
 import { predictHeuristicProbabilities } from './scoreHeuristicCandidates';
 
-export const DEFAULT_VALIDATION_SPLIT = 0.2;
-
-export interface PredictionModelState {
+export interface HeuristicPredictionModelState {
   status: 'not-trained' | 'training' | 'ready' | 'error';
   error?: string;
 }
 
-type PredictionModelOptions = {
+export type PredictionModelState = HeuristicPredictionModelState;
+
+export interface HeuristicModelInfo {
+  sampleCount: number;
+  featureSize: number;
+  outputSize: number;
+}
+
+type HeuristicPredictionModelOptions = {
   storage?: KeyValueStorage;
   storageKey?: string;
 };
 
-export class PredictionModel {
-  state: PredictionModelState = { status: 'not-trained' };
+type LegacyTrainOptions = {
+  onEpochLog?: (_log: unknown) => void;
+  onTrainEnd?: (_logs: unknown[]) => void;
+};
 
-  private featureSize?: number;
-  private outputSize?: number;
+export class HeuristicPredictionModel {
+  state: HeuristicPredictionModelState = { status: 'not-trained' };
+
+  private info: HeuristicModelInfo | null = null;
   private readonly storage?: KeyValueStorage;
   private readonly metaKey: string;
 
-  constructor(options?: PredictionModelOptions) {
+  constructor(options?: HeuristicPredictionModelOptions) {
     this.storage = options?.storage;
     const storageKey = options?.storageKey ?? 'predictor-model';
     this.metaKey = `${storageKey}-meta`;
   }
 
-  async train(
+  getInfo(): HeuristicModelInfo | null {
+    return this.info ? { ...this.info } : null;
+  }
+
+  async prepare(
     samples: CandidateTrainingSample[],
     outputSize: number,
-    options?: {
-      onEpochLog?: (log: TrainingEpochLog) => void;
-      onTrainEnd?: (logs: TrainingEpochLog[]) => void;
-    },
-  ): Promise<TrainingEpochLog[]> {
+  ): Promise<HeuristicModelInfo | null> {
     if (!samples.length) {
-      this.state = { status: 'error', error: 'Not enough samples to train' };
-      return [];
+      this.state = { status: 'error', error: 'Not enough samples to prepare' };
+      return null;
     }
 
     const featureSize = samples[0].features.length;
@@ -54,15 +63,32 @@ export class PredictionModel {
 
     if (!hasConsistentShape) {
       this.state = { status: 'error', error: 'Inconsistent sample dimensions' };
-      return [];
+      return null;
     }
 
     this.state = { status: 'training' };
-    this.featureSize = featureSize;
-    this.outputSize = outputSize;
+    this.info = {
+      sampleCount: samples.length,
+      featureSize,
+      outputSize,
+    };
     this.state = { status: 'ready' };
 
-    const logs: TrainingEpochLog[] = [];
+    return this.getInfo();
+  }
+
+  async train(
+    samples: CandidateTrainingSample[],
+    outputSize: number,
+    options?: LegacyTrainOptions,
+  ): Promise<unknown[]> {
+    const info = await this.prepare(samples, outputSize);
+    const logs: unknown[] = [];
+
+    if (!info) {
+      return logs;
+    }
+
     options?.onTrainEnd?.(logs);
     return logs;
   }
@@ -72,12 +98,15 @@ export class PredictionModel {
       return null;
     }
 
-    if (this.featureSize !== undefined && features.length !== this.featureSize) {
+    if (
+      typeof this.info?.featureSize === 'number' &&
+      features.length !== this.info.featureSize
+    ) {
       return null;
     }
 
     const candidateCount =
-      this.outputSize ?? Math.max(0, features.length - FEATURE_BASE_SIZE);
+      this.info?.outputSize ?? Math.max(0, features.length - FEATURE_BASE_SIZE);
     if (candidateCount <= 0) {
       return null;
     }
@@ -86,25 +115,20 @@ export class PredictionModel {
   }
 
   async save(): Promise<void> {
-    if (this.state.status !== 'ready' || !this.storage) {
+    if (this.state.status !== 'ready' || !this.storage || !this.info) {
       return;
     }
 
     try {
-      await this.storage.setItem(
-        this.metaKey,
-        JSON.stringify({
-          featureSize: this.featureSize,
-          outputSize: this.outputSize,
-        }),
-      );
+      await this.storage.setItem(this.metaKey, JSON.stringify(this.info));
     } catch (error) {
-      console.warn('Failed to save prediction metadata', error);
+      console.warn('Failed to save heuristic model info', error);
     }
   }
 
   async load(): Promise<void> {
     if (!this.storage) {
+      this.info = null;
       this.state = { status: 'not-trained' };
       return;
     }
@@ -112,35 +136,40 @@ export class PredictionModel {
     try {
       const rawState = await this.storage.getItem(this.metaKey);
       if (!rawState) {
+        this.info = null;
         this.state = { status: 'not-trained' };
         return;
       }
 
       const parsedState = JSON.parse(rawState) as {
+        sampleCount?: number;
         featureSize?: number;
         outputSize?: number;
       };
 
-      if (typeof parsedState.featureSize === 'number') {
-        this.featureSize = parsedState.featureSize;
-      }
-      if (typeof parsedState.outputSize === 'number') {
-        this.outputSize = parsedState.outputSize;
-      }
+      this.info =
+        typeof parsedState.featureSize === 'number' &&
+        typeof parsedState.outputSize === 'number'
+          ? {
+              sampleCount:
+                typeof parsedState.sampleCount === 'number'
+                  ? parsedState.sampleCount
+                  : 0,
+              featureSize: parsedState.featureSize,
+              outputSize: parsedState.outputSize,
+            }
+          : null;
 
-      this.state =
-        typeof this.featureSize === 'number' && typeof this.outputSize === 'number'
-          ? { status: 'ready' }
-          : { status: 'not-trained' };
+      this.state = this.info ? { status: 'ready' } : { status: 'not-trained' };
     } catch (error) {
-      console.warn('Failed to load prediction metadata', error);
+      console.warn('Failed to load heuristic model info', error);
+      this.info = null;
       this.state = { status: 'not-trained' };
     }
   }
 
   async reset(): Promise<void> {
-    this.featureSize = undefined;
-    this.outputSize = undefined;
+    this.info = null;
     this.state = { status: 'not-trained' };
 
     if (!this.storage) {
@@ -150,9 +179,10 @@ export class PredictionModel {
     try {
       await this.storage.removeItem(this.metaKey);
     } catch (error) {
-      console.warn('Failed to remove prediction metadata', error);
+      console.warn('Failed to remove heuristic model info', error);
     }
   }
 }
 
-export const MouseHeuristicModel = PredictionModel;
+export const PredictionModel = HeuristicPredictionModel;
+export const MouseHeuristicModel = HeuristicPredictionModel;

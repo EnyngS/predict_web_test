@@ -59,16 +59,6 @@ type UseDecisionExperimentPhase2Params = {
   getLayout: () => TargetLayout[];
   predict: (features: number[]) => number[] | null;
   alarmPolicy: AlarmPolicy;
-  applyHistoryToPrediction: (params: {
-    basePredictedId: string | null;
-    baseConfidence: number | null;
-    candidateIds: string[];
-    trackStats?: boolean;
-  }) => {
-    predictedTargetId: string | null;
-    confidence: number | null;
-  };
-  recordHistoryClick: (targetId: string) => void;
   getOutcomes: () => AlarmOutcome[];
   setOutcomes: (nextOutcomes: AlarmOutcome[]) => AlarmOutcome[];
   pushClickOutcome: (outcome: ClickOutcome) => ClickOutcome[];
@@ -93,8 +83,6 @@ type UseDecisionExperimentPhase2Params = {
   setAlarmState: Dispatch<SetStateAction<AlarmStateSnapshot>>;
   setAlarmStats: Dispatch<SetStateAction<AlarmStats>>;
   resetAlarmPolicy: () => void;
-  resetHistoryStats: () => void;
-  clearHistoryTop: () => void;
   nextTask: () => TrialTask;
 };
 
@@ -116,8 +104,6 @@ export const useDecisionExperimentPhase2 = ({
   getLayout,
   predict,
   alarmPolicy,
-  applyHistoryToPrediction,
-  recordHistoryClick,
   getOutcomes,
   setOutcomes,
   pushClickOutcome,
@@ -134,8 +120,6 @@ export const useDecisionExperimentPhase2 = ({
   setAlarmState,
   setAlarmStats,
   resetAlarmPolicy,
-  resetHistoryStats,
-  clearHistoryTop,
   nextTask,
 }: UseDecisionExperimentPhase2Params) => {
   const finalizeOutcomes = useCallback(
@@ -221,8 +205,6 @@ export const useDecisionExperimentPhase2 = ({
       setPredictionState(createEmptyPredictionState());
       setCandidateDebugLogs([]);
       resetAlarmPolicy();
-      resetHistoryStats();
-      clearHistoryTop();
       setLastAnswerCorrect(null);
       setCurrentTask(mode === 'task' ? nextTask() : null);
       setSummary(null);
@@ -230,13 +212,11 @@ export const useDecisionExperimentPhase2 = ({
     },
     [
       behaviorTracker,
-      clearHistoryTop,
       currentRunId,
       mode,
       modelStatus,
       nextTask,
       resetAlarmPolicy,
-      resetHistoryStats,
       setCandidateDebugLogs,
       setCurrentTask,
       setLastAnswerCorrect,
@@ -275,11 +255,6 @@ export const useDecisionExperimentPhase2 = ({
         probabilities: featurePack ? predict(featurePack.features) : null,
         expectedSize: candidateCount,
       });
-      const hybridPrediction = applyHistoryToPrediction({
-        basePredictedId: basePrediction.predictedTargetId,
-        baseConfidence: basePrediction.confidence,
-        candidateIds: candidateTargetIds,
-      });
 
       const labelIndex = candidateTargetIds.indexOf(targetId);
       const alarmClick = alarmPolicy.onClick(targetId, tClick);
@@ -297,11 +272,11 @@ export const useDecisionExperimentPhase2 = ({
         t: tClick,
         runId: currentRunId ?? undefined,
         actualTargetId: targetId,
-        predictedTargetId: hybridPrediction.predictedTargetId,
-        confidence: hybridPrediction.confidence,
+        predictedTargetId: basePrediction.predictedTargetId,
+        confidence: basePrediction.confidence,
         isCorrect: Boolean(
-          hybridPrediction.predictedTargetId &&
-            hybridPrediction.predictedTargetId === targetId,
+          basePrediction.predictedTargetId &&
+            basePrediction.predictedTargetId === targetId,
         ),
         leadMs,
       };
@@ -318,7 +293,6 @@ export const useDecisionExperimentPhase2 = ({
         top2Prob: basePrediction.top2Prob,
         margin: basePrediction.margin,
       });
-      recordHistoryClick(targetId);
 
       setTrialIndex((current) => {
         const next = current + 1;
@@ -337,7 +311,6 @@ export const useDecisionExperimentPhase2 = ({
     },
     [
       alarmPolicy,
-      applyHistoryToPrediction,
       behaviorTracker,
       candidateCount,
       clickPredictionLeadMs,
@@ -353,7 +326,6 @@ export const useDecisionExperimentPhase2 = ({
       predict,
       pushCandidateDebugLog,
       pushClickOutcome,
-      recordHistoryClick,
       sampleWindowMs,
       setAlarmState,
       setAlarmStats,

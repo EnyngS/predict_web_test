@@ -165,14 +165,9 @@ export const useDecisionExperimentRuns = () => {
     [phase2Runs],
   );
 
-  const currentRunNumber = currentRunId
-    ? phase2Runs.findIndex((run) => run.runId === currentRunId) + 1 || null
-    : null;
-
   return {
     phase2Runs,
     currentRunId,
-    currentRunNumber,
     phase2Results,
     clickOutcomes,
     runCount: phase2Runs.length,

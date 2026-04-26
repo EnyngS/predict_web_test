@@ -137,10 +137,3 @@ export interface ClickMetrics {
   correct: number;
   accuracy: number;
 }
-
-export interface TrainingStats {
-  trainCount: number;
-  valCount: number;
-  outputSize: number;
-  featureSize: number;
-}

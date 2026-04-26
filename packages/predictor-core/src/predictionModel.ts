@@ -1,5 +1,7 @@
 export {
-  DEFAULT_VALIDATION_SPLIT,
+  HeuristicPredictionModel,
+  type HeuristicPredictionModelState,
+  type HeuristicModelInfo,
   PredictionModel,
   type PredictionModelState,
 } from './strategies/heuristic/heuristicPredictionModel';

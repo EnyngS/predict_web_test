@@ -57,8 +57,7 @@ export const DecisionGamePanel = () => {
     runCount,
     currentRunId,
     runMetrics,
-    trainingHistory,
-    trainingStats,
+    modelInfo,
     phase2Results,
     clickOutcomes,
     clickMetrics,
@@ -150,7 +149,6 @@ export const DecisionGamePanel = () => {
       <Group justify="space-between" align="center">
         <Text size="sm" c="dimmed">
           РўРµСЃС‚: {runCount || 0}
-          {/* {isRunActive && currentRunNumber ? ` (current: #${currentRunNumber})` : ''} */}
         </Text>
         <Group gap="xs">
           <Button
@@ -211,7 +209,7 @@ export const DecisionGamePanel = () => {
         alarmMetrics={alarmMetrics}
         alarmState={alarmState}
         alarmStats={alarmStats}
-        trainingStats={trainingStats}
+        modelInfo={modelInfo}
         clickMetrics={clickMetrics}
         debugCandidatesEnabled={debugCandidatesEnabled}
         onToggleDebugCandidates={setDebugCandidatesEnabled}
@@ -231,7 +229,6 @@ export const DecisionGamePanel = () => {
       ) : null}
 
       <DiagnosticsPanel
-        trainingHistory={trainingHistory}
         runMetrics={runMetrics}
         phase2Results={phase2Results}
         clickOutcomes={clickOutcomes}

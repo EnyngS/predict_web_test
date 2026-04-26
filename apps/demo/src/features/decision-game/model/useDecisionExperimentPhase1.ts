@@ -46,11 +46,9 @@ type UseDecisionExperimentPhase1Params = {
   clearRuns: (options?: { resetSequence?: boolean }) => void;
   setPredictionState: (next: PredictionState) => void;
   resetAlarmPolicy: () => void;
-  clearHistoryTop: () => void;
   resetTaskSequence: () => void;
   nextTask: () => TrialTask;
-  recordHistoryClick: (targetId: string) => void;
-  train: (samples: ReturnType<typeof toCandidateSamples>, outputSize: number) => Promise<boolean>;
+  prepareModel: (samples: ReturnType<typeof toCandidateSamples>, outputSize: number) => Promise<boolean>;
   startPhase2Run: (params?: { force?: boolean }) => void;
 };
 
@@ -76,11 +74,9 @@ export const useDecisionExperimentPhase1 = ({
   clearRuns,
   setPredictionState,
   resetAlarmPolicy,
-  clearHistoryTop,
   resetTaskSequence,
   nextTask,
-  recordHistoryClick,
-  train,
+  prepareModel,
   startPhase2Run,
 }: UseDecisionExperimentPhase1Params) => {
   const beginTraining = useCallback(
@@ -88,7 +84,7 @@ export const useDecisionExperimentPhase1 = ({
       setPhase('training');
 
       const candidateSamples = toCandidateSamples(samples, candidateCount);
-      const trained = await train(candidateSamples, candidateCount);
+      const trained = await prepareModel(candidateSamples, candidateCount);
 
       if (!trained) {
         setPhase('finished');
@@ -109,7 +105,7 @@ export const useDecisionExperimentPhase1 = ({
       setSummary,
       setTrialIndex,
       startPhase2Run,
-      train,
+      prepareModel,
     ],
   );
 
@@ -129,7 +125,6 @@ export const useDecisionExperimentPhase1 = ({
       setPredictionState(createEmptyPredictionState());
       setCandidateDebugLogs([]);
       resetAlarmPolicy();
-      clearHistoryTop();
       setSessionStartedAt((current) =>
         resetSamples ? Date.now() : current ?? Date.now(),
       );
@@ -145,7 +140,6 @@ export const useDecisionExperimentPhase1 = ({
     },
     [
       behaviorTracker,
-      clearHistoryTop,
       clearRuns,
       mode,
       nextTask,
@@ -194,8 +188,6 @@ export const useDecisionExperimentPhase1 = ({
 
         return next;
       });
-
-      recordHistoryClick(targetId);
     },
     [
       beginTraining,
@@ -207,7 +199,6 @@ export const useDecisionExperimentPhase1 = ({
       mode,
       nextTask,
       phase1Trials,
-      recordHistoryClick,
       sampleWindowMs,
       setCurrentTask,
       setTrainingSamples,

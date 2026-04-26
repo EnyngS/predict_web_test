@@ -1,7 +1,9 @@
 export * from './scoreHeuristicCandidates';
 export {
-  DEFAULT_VALIDATION_SPLIT,
+  HeuristicPredictionModel,
+  type HeuristicPredictionModelState,
+  type HeuristicModelInfo,
   PredictionModel,
   type PredictionModelState,
-  PredictionModel as MouseHeuristicModel,
+  HeuristicPredictionModel as MouseHeuristicModel,
 } from './heuristicPredictionModel';

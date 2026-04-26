@@ -39,13 +39,6 @@ import type {
 
 const MAX_DEBUG_LOGS = 500;
 
-type HistoryBlendInput = {
-  basePredictedId: string | null;
-  baseConfidence: number | null;
-  candidateIds: string[];
-  trackStats?: boolean;
-};
-
 export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) => {
   const constants = {
     candidateCount:
@@ -95,25 +88,12 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     train,
     load,
     reset: resetModel,
-    trainingHistory,
-    trainingStats,
-    resetTrainingHistory,
+    modelInfo,
   } = useExperimentPredictionModel({ storage: modelStorage });
   const alarmPolicy = useMemo(() => new AlarmPolicy(), []);
-  const clearHistoryTop = useCallback(() => {}, []);
-  const resetHistoryStats = useCallback(() => {}, []);
-  const recordHistoryClick = useCallback((_targetId: string) => {}, []);
-  const applyHistoryToPrediction = useCallback(
-    ({ basePredictedId, baseConfidence }: HistoryBlendInput) => ({
-      predictedTargetId: basePredictedId,
-      confidence: baseConfidence,
-    }),
-    [],
-  );
   const {
     phase2Runs,
     currentRunId,
-    currentRunNumber,
     phase2Results,
     clickOutcomes,
     runCount,
@@ -202,8 +182,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     getLayout,
     candidateCount,
     predict,
-    applyHistoryToPrediction,
-    clearHistoryTop,
     setPredictionState,
     createEmptyPredictionState,
     alarmPolicy,
@@ -249,8 +227,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     getLayout,
     predict,
     alarmPolicy,
-    applyHistoryToPrediction,
-    recordHistoryClick,
     getOutcomes,
     setOutcomes,
     pushClickOutcome,
@@ -267,8 +243,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     setAlarmState,
     setAlarmStats,
     resetAlarmPolicy,
-    resetHistoryStats,
-    clearHistoryTop,
     nextTask,
   });
 
@@ -298,11 +272,9 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     clearRuns,
     setPredictionState,
     resetAlarmPolicy,
-    clearHistoryTop,
     resetTaskSequence,
     nextTask,
-    recordHistoryClick,
-    train,
+    prepareModel: train,
     startPhase2Run,
   });
 
@@ -359,9 +331,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     setPredictionState(createEmptyPredictionState());
     setCandidateDebugLogs([]);
     resetAlarmPolicy();
-    resetHistoryStats();
-    clearHistoryTop();
-    resetTrainingHistory();
     resetTaskSequence();
     setCurrentTask(mode === 'task' ? nextTask() : null);
     setSummary(null);
@@ -370,15 +339,12 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     await resetModel();
   }, [
     behaviorTracker,
-    clearHistoryTop,
     clearRuns,
     mode,
     nextTask,
     resetAlarmPolicy,
-    resetHistoryStats,
     resetModel,
     resetTaskSequence,
-    resetTrainingHistory,
     setPredictionState,
   ]);
 
@@ -400,18 +366,12 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     clearRuns({ resetSequence: true });
     setCandidateDebugLogs([]);
     resetAlarmPolicy();
-    resetHistoryStats();
-    clearHistoryTop();
-    resetTrainingHistory();
     setSummary(null);
     setPredictionState(createEmptyPredictionState());
   }, [
-    clearHistoryTop,
     clearRuns,
     phase,
     resetAlarmPolicy,
-    resetHistoryStats,
-    resetTrainingHistory,
     setPredictionState,
   ]);
 
@@ -440,10 +400,8 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     phase2Results,
     runCount,
     currentRunId,
-    currentRunNumber,
     runMetrics,
-    trainingHistory,
-    trainingStats,
+    modelInfo,
     clickOutcomes,
     clickMetrics,
     debugCandidatesEnabled,

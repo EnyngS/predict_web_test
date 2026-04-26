@@ -28,16 +28,6 @@ type UseDecisionExperimentPredictionLoopParams = {
   getLayout: () => TargetLayout[];
   candidateCount: number;
   predict: (features: number[]) => number[] | null;
-  applyHistoryToPrediction: (params: {
-    basePredictedId: string | null;
-    baseConfidence: number | null;
-    candidateIds: string[];
-    trackStats?: boolean;
-  }) => {
-    predictedTargetId: string | null;
-    confidence: number | null;
-  };
-  clearHistoryTop: () => void;
   setPredictionState: (next: PredictionState) => void;
   createEmptyPredictionState: () => PredictionState;
   alarmPolicy: AlarmPolicy;
@@ -57,8 +47,6 @@ export const useDecisionExperimentPredictionLoop = ({
   getLayout,
   candidateCount,
   predict,
-  applyHistoryToPrediction,
-  clearHistoryTop,
   setPredictionState,
   createEmptyPredictionState,
   alarmPolicy,
@@ -80,7 +68,6 @@ export const useDecisionExperimentPredictionLoop = ({
 
       if (!featurePack) {
         setPredictionState(createEmptyPredictionState());
-        clearHistoryTop();
       } else {
         const candidateTargetIds = featurePack.candidateTargetIds;
         const probabilities = predict(featurePack.features);
@@ -91,7 +78,6 @@ export const useDecisionExperimentPredictionLoop = ({
           !candidateTargetIds.length
         ) {
           setPredictionState(createEmptyPredictionState());
-          clearHistoryTop();
         } else {
           let topIndex = -1;
           let topValue = -Infinity;
@@ -103,17 +89,10 @@ export const useDecisionExperimentPredictionLoop = ({
             }
           });
 
-          const hybridPrediction = applyHistoryToPrediction({
-            basePredictedId:
-              topIndex >= 0 ? candidateTargetIds[topIndex] ?? null : null,
-            baseConfidence: topIndex >= 0 ? probabilities[topIndex] ?? null : null,
-            candidateIds: candidateTargetIds,
-            trackStats: true,
-          });
-
           setPredictionState({
-            predictedTargetId: hybridPrediction.predictedTargetId,
-            confidence: hybridPrediction.confidence,
+            predictedTargetId:
+              topIndex >= 0 ? candidateTargetIds[topIndex] ?? null : null,
+            confidence: topIndex >= 0 ? probabilities[topIndex] ?? null : null,
             candidateTargetIds,
           });
         }
@@ -131,10 +110,8 @@ export const useDecisionExperimentPredictionLoop = ({
     return () => globalThis.clearInterval(id);
   }, [
     alarmPolicy,
-    applyHistoryToPrediction,
     behaviorTracker,
     candidateCount,
-    clearHistoryTop,
     createEmptyPredictionState,
     currentRunId,
     getLayout,

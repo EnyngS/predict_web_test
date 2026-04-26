@@ -6,14 +6,6 @@ import type {
   TrainingSample,
 } from '../types';
 
-export interface TrainingEpochLog {
-  epoch: number;
-  loss: number;
-  acc?: number;
-  val_loss?: number;
-  val_acc?: number;
-}
-
 export interface ClickOutcome {
   t: number;
   runId?: string;
