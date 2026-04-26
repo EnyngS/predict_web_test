@@ -2,7 +2,7 @@
   "name": "@diplom/predictor-core",
   "version": "0.1.0",
   "private": false,
-  "description": "Core prediction logic for user action forecasting: features, history prior, metrics, and strategy resolution.",
+  "description": "Core prediction logic for heuristic, history-neural, and hybrid-neural user action forecasting.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -29,7 +29,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "clean": "rimraf dist",
-    "test": "node test/vmmHistoryModel.test.mjs && node test/tinySasRecHistoryModel.test.mjs && node test/alarmPolicy.test.mjs"
+    "test": "node test/predictionPipeline.test.mjs && node test/intentGate.test.mjs && node test/tinySasRecHistoryModel.test.mjs && node test/alarmPolicy.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.4",

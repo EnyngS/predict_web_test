@@ -1,6 +1,6 @@
-﻿import { EventBuffer } from '../events/eventBuffer';
-import { EVENTS_MAX_BUFFER_MS, EVENTS_MAX_BUFFER_SIZE } from '../constants';
+import { EVENTS_MAX_BUFFER_MS, EVENTS_MAX_BUFFER_SIZE } from '../shared/constants';
 import type { RawEvent } from '../types';
+import { EventBuffer } from './eventBuffer';
 import type { EventSourceAdapter, PointerSourceEvent } from './windowEventAdapter';
 
 type BehaviorTrackerOptions = {
@@ -60,9 +60,9 @@ export class BehaviorTracker {
   }
 
   getStats(windowMs: number) {
-    const recent = this.getRecentEvents(windowMs);
-    const moves = recent.filter((event) => event.type === 'move').length;
-    const movePerSec = windowMs > 0 ? (moves * 1000) / windowMs : 0;
+    const recentEvents = this.getRecentEvents(windowMs);
+    const moveCount = recentEvents.filter((event) => event.type === 'move').length;
+    const movePerSec = windowMs > 0 ? (moveCount * 1000) / windowMs : 0;
 
     return {
       total: this.eventBuffer.size,
@@ -76,16 +76,18 @@ export class BehaviorTracker {
   }
 
   private handleMove(event: PointerSourceEvent) {
-    const now = event.timestamp ?? this.options.eventSource.now();
-    if (now - this.lastMoveTimestamp < this.options.throttleMs) return;
+    const timestamp = event.timestamp ?? this.options.eventSource.now();
+    if (timestamp - this.lastMoveTimestamp < this.options.throttleMs) {
+      return;
+    }
 
-    this.lastMoveTimestamp = now;
-    this.pushEvent(event, 'move', now);
+    this.lastMoveTimestamp = timestamp;
+    this.pushEvent(event, 'move', timestamp);
   }
 
   private handleClick(event: PointerSourceEvent) {
-    const now = event.timestamp ?? this.options.eventSource.now();
-    this.pushEvent(event, 'click', now);
+    const timestamp = event.timestamp ?? this.options.eventSource.now();
+    this.pushEvent(event, 'click', timestamp);
   }
 
   private pushEvent(
@@ -109,4 +111,3 @@ export class BehaviorTracker {
     });
   }
 }
-

@@ -1,39 +1,46 @@
 # @diplom/predictor-core
 
-Framework-agnostic core for user action prediction.
+Framework-agnostic core for predictive UI.
 
-Use this package when you want the prediction logic without React bindings.
+Use this package when you want the runtime pipeline without React bindings.
 
-## Install
+## Supported Strategies
 
-```bash
-npm install @diplom/predictor-core
-```
+- `mouse`: heuristic scoring from the current pointer position and recent movement
+- `history-neural`: next-click scoring from the neural click history model
+- `hybrid-neural`: blend of heuristic and neural history scores
 
-## Main Building Blocks
+## Main Pipeline
 
-- `buildFeaturePack(events, layouts, candidateCount)` builds features from tracked pointer events.
-- `HistoryPrior` stores click popularity and transitions.
-- `resolvePredictorSnapshot(...)` combines mouse, history, or hybrid strategies into one prediction.
-- `computeClickMetrics(clicks)` and `computeAlarmMetrics(outcomes)` calculate runtime metrics.
-- `AlarmPolicy` tracks pre-click alarms and lead time.
+The code is now grouped by the real runtime flow:
+
+1. `input/`: event source, event buffer, behavior tracker, target registry
+2. `features/`: build feature pack and candidate list
+3. `strategies/`: heuristic, history-neural, hybrid scoring
+4. `runtime/predictionPipeline.ts`: resolve one prediction snapshot
+5. `runtime/intentGate.ts`: optional kinematic gate for early intent
+6. `runtime/alarmPolicy.ts`: alarm / early signal state
+7. `runtime/predictorController.ts`: full runtime loop, click recording, async neural update
+8. `storage/`: browser persistence
+9. `metrics/`: click, alarm, and runtime metrics
 
 ## Minimal Example
 
 ```ts
 import {
-  HistoryPrior,
+  TinySasRecHistoryModel,
   buildFeaturePack,
-  resolvePredictorSnapshot,
+  runPredictionPipeline,
 } from '@diplom/predictor-core';
 
-const featurePack = buildFeaturePack(events, layouts, 10);
+const featurePack = buildFeaturePack(events, layouts, 6);
+const historyNeural = new TinySasRecHistoryModel('predictor-history-neural');
 
-const prediction = resolvePredictorSnapshot({
-  strategy: 'hybrid',
+const prediction = runPredictionPipeline({
+  strategy: 'hybrid-neural',
   featurePack,
   fallbackCandidateIds: layouts.map((item) => item.id),
-  historyPrior,
+  historyNeural,
   hybrid: {
     mouseWeight: 0.7,
     historyWeight: 0.3,
@@ -41,12 +48,16 @@ const prediction = resolvePredictorSnapshot({
 });
 ```
 
-## What Core Does
+## Main Exports
 
-- extracts cursor-based features
-- scores candidates from mouse position and movement
-- stores and scores action history
-- merges scores into one normalized prediction
-- computes click and alarm metrics
+- `buildFeaturePack(...)`
+- `buildCandidateList(...)`
+- `runPredictionPipeline(...)`
+- `PredictorController`
+- `TinySasRecHistoryModel`
+- `evaluateIntentGate(...)`
+- `AlarmPolicy`
+- `computeClickMetrics(...)`
+- `computeAlarmMetrics(...)`
 
-`predictor-react` is the recommended package for application use. `predictor-core` is the low-level layer for custom integrations.
+`predictor-react` is the recommended package for app integration. `predictor-core` is the lower-level package for custom runtime control.

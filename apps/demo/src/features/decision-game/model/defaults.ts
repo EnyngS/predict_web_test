@@ -31,17 +31,6 @@ export const DEFAULT_DECISION_EXPERIMENT_CONSTANTS = {
   sampleWindowMs: SAMPLE_WINDOW_MS,
 };
 
-export const DEFAULT_DECISION_EXPERIMENT_HISTORY = {
-  storageKey: 'decision-game-history',
-  pageKey: 'decision-game',
-  decay: 0.985,
-  maxTargets: 50,
-  weakConfidenceThreshold: 0.3,
-  bonusWeight: 0.5,
-  saveDebounceMs: 1000,
-  enabledByDefault: true,
-};
-
 export const createEmptyPredictionState = (): PredictionState => ({
   predictedTargetId: null,
   confidence: null,

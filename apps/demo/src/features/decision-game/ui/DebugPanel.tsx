@@ -24,12 +24,6 @@ type Props = {
   debugCandidatesEnabled: boolean;
   onToggleDebugCandidates: (next: boolean) => void;
   candidateDebugLogs: CandidateDebugLog[];
-  historyEnabled: boolean;
-  onToggleHistory: (next: boolean) => void;
-  historyTop: { id: string; score: number } | null;
-  historyLastClickId: string | null;
-  historyOverrides: number;
-  historyTotalTicks: number;
 };
 
 const formatLastOutcome = (outcome?: AlarmOutcome) => {
@@ -73,23 +67,8 @@ export const DebugPanel = ({
   debugCandidatesEnabled,
   onToggleDebugCandidates,
   candidateDebugLogs,
-  historyEnabled,
-  onToggleHistory,
-  historyTop,
-  historyLastClickId,
-  historyOverrides,
-  historyTotalTicks,
 }: Props) => {
   const isDev = process.env.NODE_ENV !== 'production';
-  const historyTopLabel = historyTop
-    ? `${historyTop.id} (${historyTop.score.toFixed(2)})`
-    : '-';
-  const historyOverrideLabel = historyEnabled && historyTotalTicks
-    ? `${historyOverrides}/${historyTotalTicks} (${(
-        (historyOverrides / historyTotalTicks) *
-        100
-      ).toFixed(1)}%)`
-    : '-';
 
   return (
     <Card withBorder shadow="xs" padding="sm" radius="md">
@@ -117,10 +96,6 @@ export const DebugPanel = ({
               ? `target: ${lastPrediction.predictedTargetId} (${(lastPrediction.confidence ?? 0).toFixed(2)})`
               : '-'}
           </Text>
-          <Text size="sm">
-            history {historyEnabled ? 'on' : 'off'} | top {historyTopLabel} | last click {historyLastClickId ?? '-'}
-          </Text>
-          <Text size="sm">history overrides {historyOverrideLabel}</Text>
           <Text size="sm">РџРѕСЃР»РµРґРЅРёР№ СЂРµР·СѓР»СЊС‚Р°С‚: {formatLastOutcome(lastResult)}</Text>
           <Text size="sm">
             click-time acc: {formatPercent(clickTimeAccuracy)} ({clickMetrics.correct}/{clickMetrics.total})
@@ -155,12 +130,6 @@ export const DebugPanel = ({
         ) : null}
 
         <Group gap="xs">
-          <Switch
-            size="sm"
-            checked={historyEnabled}
-            onChange={(event) => onToggleHistory(event.currentTarget.checked)}
-            label="History prior"
-          />
           {isDev ? (
             <Switch
               size="sm"

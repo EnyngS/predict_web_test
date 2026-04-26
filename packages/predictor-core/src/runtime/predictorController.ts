@@ -1,15 +1,19 @@
-﻿import {
+import {
   CANDIDATE_COUNT,
   CLICK_PREDICTION_LEAD_MS,
   EARLY_SIGNAL_HOLD_MS,
   MOVE_THROTTLE_MS,
   PREDICTION_INTERVAL_MS,
   SAMPLE_WINDOW_MS,
-} from '../constants';
-import { computeAlarmMetrics, computeClickMetrics, createEmptyPredictorRuntimeMetrics } from '../metrics';
-import type { ClickOutcome, PredictorRuntimeMetrics } from '../metrics';
-import { createEmptyPredictionSnapshot, resolvePredictorSnapshot } from '../predictionModel';
-import { buildFeaturePack } from '../samples';
+} from '../shared/constants';
+import {
+  computeAlarmMetrics,
+  computeClickMetrics,
+  createEmptyPredictorRuntimeMetrics,
+  type ClickOutcome,
+  type PredictorRuntimeMetrics,
+} from '../metrics/predictionMetrics';
+import { buildFeaturePack } from '../features';
 import type {
   AlarmOutcome,
   HybridStrategyOptions,
@@ -21,31 +25,30 @@ import {
   AlarmPolicy,
   type AlarmStateSnapshot,
   type AlarmStats,
-} from '../alarmPolicy';
+} from './alarmPolicy';
 import {
-  assessKinematicIntent,
-  resolveKinematicIntentGateConfig,
-  shouldApplyKinematicGate,
-  type KinematicIntentGateConfig,
-} from './kinematicIntentGate';
-import { HistoryPrior } from '../history';
+  buildEmptyPredictionSnapshot,
+  runPredictionPipeline,
+} from './predictionPipeline';
+import {
+  evaluateIntentGate,
+  resolveIntentGateConfig,
+  shouldUseIntentGate,
+  type IntentGateConfig,
+} from './intentGate';
 import {
   TinySasRecHistoryModel,
   type TinySasRecHistoryModelOptions,
-} from '../history-neural';
+} from '../strategies/historyNeural';
 import type { KeyValueStorage } from '../storage';
-import { BehaviorTracker } from '../browser/behaviorTracker';
-import { createBrowserStorage } from '../browser/browserStorage';
-import { TargetRegistry, type TargetNode } from '../browser/targetRegistry';
+import { BehaviorTracker } from '../input/behaviorTracker';
+import { createBrowserStorage } from '../storage/browserStorage';
+import { TargetRegistry, type TargetNode } from '../input/targetRegistry';
 import {
   createWindowEventAdapter,
   type EventSourceAdapter,
-} from '../browser/windowEventAdapter';
+} from '../input/windowEventAdapter';
 
-const DEFAULT_HISTORY_STORAGE_KEY = 'predictor-history';
-const DEFAULT_HISTORY_PAGE_KEY = 'default';
-const DEFAULT_HISTORY_DECAY = 0.985;
-const DEFAULT_HISTORY_MAX_TARGETS = 50;
 const DEFAULT_NEURAL_HISTORY_STORAGE_KEY = 'predictor-history-neural';
 const HISTORY_SAVE_DEBOUNCE_MS = 1000;
 const MAX_DIAGNOSTIC_ITEMS = 500;
@@ -65,7 +68,7 @@ const capList = <T,>(items: T[], limit = MAX_DIAGNOSTIC_ITEMS) =>
 
 const toAlarmOutcomes = (
   targetId: string,
-  tClick: number,
+  clickTime: number,
   result: ReturnType<AlarmPolicy['onClick']>,
 ): { outcomes: AlarmOutcome[]; leadMs: number | null } => {
   let leadMs: number | null = null;
@@ -77,7 +80,7 @@ const toAlarmOutcomes = (
         return {
           type: 'TP',
           tAlarm: outcome.alarm.firedAt,
-          tClick,
+          tClick: clickTime,
           actualTargetId: targetId,
           predictedTargetId: outcome.alarm.targetId,
           confidence: outcome.alarm.confidence,
@@ -97,7 +100,7 @@ const toAlarmOutcomes = (
 
       return {
         type: 'FN',
-        tClick,
+        tClick: clickTime,
         actualTargetId: targetId,
       } as AlarmOutcome;
     }),
@@ -117,9 +120,7 @@ const toExpiredAlarmOutcome = (alarm: {
 });
 
 const isHistoryOverride = (prediction: PredictionSnapshot) =>
-  (prediction.strategy === 'hybrid' ||
-    prediction.strategy === 'hybrid-prior' ||
-    prediction.strategy === 'hybrid-neural') &&
+  prediction.strategy === 'hybrid-neural' &&
   Boolean(
     prediction.predictedTargetId &&
       prediction.mouse.predictedTargetId &&
@@ -188,26 +189,9 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
   candidateCount?: number;
   hybrid?: HybridStrategyOptions;
   actions?: PredictorActionsConfig<ActionId>;
-  history?: {
+  history?: Omit<TinySasRecHistoryModelOptions, 'storage'> & {
     storageKey?: string;
-    pageKey?: string;
-    decay?: number;
-    maxTargets?: number;
     storage?: KeyValueStorage;
-    maxContextDepth?: number;
-    contextWeights?: number[];
-    minCountForContext?: number;
-    smoothingAlpha?: number;
-    decayFactor?: number;
-    maxStoredContexts?: number;
-    maxTargetsPerContext?: number;
-    warmupMinObservations?: number;
-    hybridHistoryWeightMax?: number;
-    neural?: Omit<TinySasRecHistoryModelOptions, 'storage'> & {
-      storageKey?: string;
-      pageKey?: string;
-      storage?: KeyValueStorage;
-    };
   };
   behavior?: {
     eventSource?: EventSourceAdapter;
@@ -215,7 +199,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     sampleWindowMs?: number;
     predictionIntervalMs?: number;
     clickPredictionLeadMs?: number;
-    kinematicGate?: KinematicIntentGateConfig;
+    kinematicGate?: IntentGateConfig;
   };
 } & PredictorControllerCallbacks;
 
@@ -225,7 +209,6 @@ export class PredictorController<ActionId extends string = string> {
   private readonly behaviorTracker: BehaviorTracker;
   private readonly targetRegistry: TargetRegistry;
   private readonly alarmPolicy = new AlarmPolicy();
-  private readonly historyPrior: HistoryPrior;
   private readonly historyNeural: TinySasRecHistoryModel;
 
   private readonly candidateCount: number;
@@ -235,7 +218,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
-  private readonly kinematicGate: Required<KinematicIntentGateConfig>;
+  private readonly intentGate: Required<IntentGateConfig>;
 
   private callbacks: PredictorControllerCallbacks;
   private staticActions: PredictorActionsConfig<ActionId>;
@@ -251,12 +234,9 @@ export class PredictorController<ActionId extends string = string> {
   private state: PredictorControllerState;
 
   constructor(options: PredictorControllerOptions<ActionId> = {}) {
-    const strategy = options.strategy ?? 'hybrid';
+    const strategy = options.strategy ?? 'hybrid-neural';
     const autoStart = options.autoStart ?? true;
-    const historyStorage =
-      options.history?.storage ?? createBrowserStorage();
-    const neuralHistoryStorage =
-      options.history?.neural?.storage ?? historyStorage;
+    const historyStorage = options.history?.storage ?? createBrowserStorage();
 
     this.eventSource = options.behavior?.eventSource ?? createWindowEventAdapter();
     this.targetRegistry = new TargetRegistry();
@@ -264,37 +244,18 @@ export class PredictorController<ActionId extends string = string> {
       throttleMs: options.behavior?.throttleMs ?? MOVE_THROTTLE_MS,
       eventSource: this.eventSource,
     });
-    this.historyPrior = new HistoryPrior(
-      options.history?.storageKey ?? DEFAULT_HISTORY_STORAGE_KEY,
-      options.history?.pageKey ?? DEFAULT_HISTORY_PAGE_KEY,
+    this.historyNeural = new TinySasRecHistoryModel(
+      options.history?.storageKey ?? DEFAULT_NEURAL_HISTORY_STORAGE_KEY,
       {
-        decay: options.history?.decay ?? DEFAULT_HISTORY_DECAY,
-        maxTargets: options.history?.maxTargets ?? DEFAULT_HISTORY_MAX_TARGETS,
         storage: historyStorage,
-        maxContextDepth: options.history?.maxContextDepth,
-        contextWeights: options.history?.contextWeights,
-        minCountForContext: options.history?.minCountForContext,
-        smoothingAlpha: options.history?.smoothingAlpha,
-        decayFactor: options.history?.decayFactor,
-        maxStoredContexts: options.history?.maxStoredContexts,
-        maxTargetsPerContext: options.history?.maxTargetsPerContext,
+        maxSequenceLength: options.history?.maxSequenceLength,
+        embeddingDim: options.history?.embeddingDim,
+        gruUnits: options.history?.gruUnits,
+        learningRate: options.history?.learningRate,
+        trainingStepsPerClick: options.history?.trainingStepsPerClick,
         warmupMinObservations: options.history?.warmupMinObservations,
         hybridHistoryWeightMax: options.history?.hybridHistoryWeightMax,
-      },
-    );
-    this.historyNeural = new TinySasRecHistoryModel(
-      options.history?.neural?.storageKey ?? DEFAULT_NEURAL_HISTORY_STORAGE_KEY,
-      options.history?.neural?.pageKey ?? DEFAULT_HISTORY_PAGE_KEY,
-      {
-        storage: neuralHistoryStorage,
-        maxSequenceLength: options.history?.neural?.maxSequenceLength,
-        embeddingDim: options.history?.neural?.embeddingDim,
-        gruUnits: options.history?.neural?.gruUnits,
-        learningRate: options.history?.neural?.learningRate,
-        trainingStepsPerClick: options.history?.neural?.trainingStepsPerClick,
-        warmupMinObservations: options.history?.neural?.warmupMinObservations,
-        hybridHistoryWeightMax: options.history?.neural?.hybridHistoryWeightMax,
-        maxTargetCount: options.history?.neural?.maxTargetCount,
+        maxTargetCount: options.history?.maxTargetCount,
       },
     );
 
@@ -306,9 +267,7 @@ export class PredictorController<ActionId extends string = string> {
       options.behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
     this.clickPredictionLeadMs =
       options.behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
-    this.kinematicGate = resolveKinematicIntentGateConfig(
-      options.behavior?.kinematicGate,
-    );
+    this.intentGate = resolveIntentGateConfig(options.behavior?.kinematicGate);
     this.callbacks = {
       onPrediction: options.onPrediction,
       onMetricsChange: options.onMetricsChange,
@@ -318,7 +277,7 @@ export class PredictorController<ActionId extends string = string> {
     this.state = {
       running: false,
       strategy,
-      prediction: createEmptyPredictionSnapshot(strategy),
+      prediction: buildEmptyPredictionSnapshot(strategy),
       metrics: createEmptyPredictorRuntimeMetrics(),
       alarmState: this.alarmPolicy.getState(),
       alarmStats: this.alarmPolicy.getStats(),
@@ -353,7 +312,10 @@ export class PredictorController<ActionId extends string = string> {
   setStrategy = (nextStrategy: PredictorStrategy) => {
     if (this.state.strategy === nextStrategy) return;
 
-    const nextPrediction = this.buildPrediction({ moveOnly: true, strategy: nextStrategy });
+    const nextPrediction = this.buildPredictionSnapshot({
+      moveOnly: true,
+      strategy: nextStrategy,
+    });
     this.emitPrediction(nextPrediction);
     this.setState({
       strategy: nextStrategy,
@@ -398,7 +360,7 @@ export class PredictorController<ActionId extends string = string> {
       delete this.intentState[key];
     });
 
-    const nextPrediction = createEmptyPredictionSnapshot(this.state.strategy);
+    const nextPrediction = buildEmptyPredictionSnapshot(this.state.strategy);
     const nextMetrics = createEmptyPredictorRuntimeMetrics();
     this.emitPrediction(nextPrediction);
     this.emitMetrics(nextMetrics);
@@ -411,8 +373,8 @@ export class PredictorController<ActionId extends string = string> {
   };
 
   resetHistory = async () => {
-    await Promise.all([this.historyPrior.reset(), this.historyNeural.reset()]);
-    const nextPrediction = this.buildPrediction({ moveOnly: true });
+    await this.historyNeural.reset();
+    const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
     this.emitPrediction(nextPrediction);
     this.setState({
       historyLastTargetId: null,
@@ -421,18 +383,18 @@ export class PredictorController<ActionId extends string = string> {
   };
 
   recordAction = (targetId: ActionId): PredictorActionResult => {
-    const tClick = Date.now();
-    const clickTime = this.eventSource.now();
-    const sampleEndMs = Math.max(0, clickTime - this.clickPredictionLeadMs);
-    const actionPrediction = this.buildPrediction({
+    const clickTime = Date.now();
+    const trackerTime = this.eventSource.now();
+    const sampleEndMs = Math.max(0, trackerTime - this.clickPredictionLeadMs);
+    const actionPrediction = this.buildPredictionSnapshot({
       endTimeMs: sampleEndMs,
       moveOnly: false,
     });
 
-    const alarmResult = this.alarmPolicy.onClick(targetId, tClick);
-    const { outcomes, leadMs } = toAlarmOutcomes(targetId, tClick, alarmResult);
+    const alarmResult = this.alarmPolicy.onClick(targetId, clickTime);
+    const { outcomes, leadMs } = toAlarmOutcomes(targetId, clickTime, alarmResult);
     const click: ClickOutcome = {
-      t: tClick,
+      t: clickTime,
       actualTargetId: targetId,
       predictedTargetId: actionPrediction.predictedTargetId,
       confidence: actionPrediction.confidence,
@@ -446,11 +408,7 @@ export class PredictorController<ActionId extends string = string> {
     this.clickOutcomes = capList([...this.clickOutcomes, click]);
     this.alarmOutcomes = capList([...this.alarmOutcomes, ...outcomes]);
 
-    this.historyPrior.recordClick(targetId);
-    this.historyNeural.recordClick(
-      targetId,
-      actionPrediction.candidateTargetIds,
-    );
+    void this.historyNeural.recordClick(targetId, actionPrediction.candidateTargetIds);
     this.scheduleHistorySave();
 
     const nextMetrics: PredictorRuntimeMetrics = {
@@ -512,11 +470,10 @@ export class PredictorController<ActionId extends string = string> {
   };
 
   private async loadHistory() {
-    await Promise.all([this.historyPrior.load(), this.historyNeural.load()]);
-    const nextPrediction = this.buildPrediction({ moveOnly: true });
+    await this.historyNeural.load();
+    const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
     this.setState({
-      historyLastTargetId:
-        this.historyNeural.getLastTargetId() ?? this.historyPrior.getLastTargetId(),
+      historyLastTargetId: this.historyNeural.getLastTargetId(),
       prediction: nextPrediction,
     });
   }
@@ -530,7 +487,7 @@ export class PredictorController<ActionId extends string = string> {
       const moveEventCount = this.behaviorTracker
         .getRecentEvents(this.sampleWindowMs)
         .filter((event) => event.type === 'move').length;
-      const nextPrediction = this.buildPrediction({ moveOnly: true });
+      const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
       const effectivePrediction = this.resolveHeldPrediction(
         nextPrediction,
         moveEventCount,
@@ -544,12 +501,14 @@ export class PredictorController<ActionId extends string = string> {
         confidence: effectivePrediction.confidence,
         t: now,
       });
+
       if (tickResult.expiredAlarm) {
         this.alarmOutcomes = capList([
           ...this.alarmOutcomes,
           toExpiredAlarmOutcome(tickResult.expiredAlarm),
         ]);
       }
+
       const nextMetrics: PredictorRuntimeMetrics = {
         ...this.state.metrics,
         ticks: this.state.metrics.ticks + 1,
@@ -588,12 +547,12 @@ export class PredictorController<ActionId extends string = string> {
     }
 
     this.historySaveTimer = globalThis.setTimeout(() => {
-      void Promise.all([this.historyPrior.save(), this.historyNeural.save()]);
+      void this.historyNeural.save();
       this.historySaveTimer = null;
     }, HISTORY_SAVE_DEBOUNCE_MS);
   }
 
-  private buildPrediction(params?: {
+  private buildPredictionSnapshot(params?: {
     endTimeMs?: number;
     moveOnly?: boolean;
     strategy?: PredictorStrategy;
@@ -603,7 +562,7 @@ export class PredictorController<ActionId extends string = string> {
     const strategy = params?.strategy ?? this.state.strategy;
 
     if (!fallbackCandidateIds.length) {
-      return createEmptyPredictionSnapshot(strategy);
+      return buildEmptyPredictionSnapshot(strategy);
     }
 
     const trackedEvents = this.behaviorTracker.getRecentEvents(
@@ -621,11 +580,10 @@ export class PredictorController<ActionId extends string = string> {
         )
       : null;
 
-    return resolvePredictorSnapshot({
+    return runPredictionPipeline({
       strategy,
       featurePack,
       fallbackCandidateIds,
-      historyPrior: this.historyPrior,
       historyNeural: this.historyNeural,
       hybrid: this.hybrid,
     });
@@ -649,7 +607,7 @@ export class PredictorController<ActionId extends string = string> {
       const wasActive = this.intentState[targetId] ?? false;
 
       if (shouldFireIntent && !wasActive && config.onIntent) {
-        if (this.isIntentAllowedByKinematics(targetId, prediction)) {
+        if (this.isIntentAllowed(targetId, prediction)) {
           config.onIntent({
             targetId,
             prediction,
@@ -665,23 +623,26 @@ export class PredictorController<ActionId extends string = string> {
     });
   }
 
-  private isIntentAllowedByKinematics(
+  private isIntentAllowed(
     targetId: ActionId,
     prediction: PredictionSnapshot,
   ) {
-    if (!this.kinematicGate.enabled) {
+    if (!this.intentGate.enabled) {
       return true;
     }
 
-    if (!shouldApplyKinematicGate(prediction.source)) {
+    if (!shouldUseIntentGate(prediction.source)) {
       return true;
     }
 
-    const targetLayout = this.targetRegistry.getLayout().find((layout) => layout.id === targetId);
+    const targetLayout = this.targetRegistry
+      .getLayout()
+      .find((layout) => layout.id === targetId);
     const recentEvents = this.behaviorTracker.getRecentEvents(
-      Math.min(this.sampleWindowMs, this.kinematicGate.windowMs),
+      Math.min(this.sampleWindowMs, this.intentGate.windowMs),
     );
-    return assessKinematicIntent(recentEvents, targetLayout, this.kinematicGate).allowed;
+
+    return evaluateIntentGate(recentEvents, targetLayout, this.intentGate).allowed;
   }
 
   private incrementIntentGatedOff() {
@@ -742,7 +703,3 @@ export class PredictorController<ActionId extends string = string> {
     this.listeners.forEach((listener) => listener());
   }
 }
-
-
-
-

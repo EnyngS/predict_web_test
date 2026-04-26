@@ -347,14 +347,12 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     alarmMinConfidence: DEMO_PREDICTOR_CONFIG.intentMinConfidence,
     candidateCount: DEMO_PREDICTOR_CONFIG.candidateCount,
     history: {
-      neural: {
-        maxSequenceLength: 5,
-        maxTargetCount: demoPredictorActionIds.length + 2,
-        learningRate: 0.01,
-        trainingStepsPerClick: 1,
-        warmupMinObservations: 12,
-        hybridHistoryWeightMax: 0.35,
-      },
+      maxSequenceLength: 5,
+      maxTargetCount: demoPredictorActionIds.length + 2,
+      learningRate: 0.01,
+      trainingStepsPerClick: 1,
+      warmupMinObservations: 12,
+      hybridHistoryWeightMax: 0.35,
     },
     behavior: DEMO_PREDICTOR_CONFIG.behavior,
   });

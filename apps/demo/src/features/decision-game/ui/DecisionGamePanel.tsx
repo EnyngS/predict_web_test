@@ -65,12 +65,6 @@ export const DecisionGamePanel = () => {
     debugCandidatesEnabled,
     setDebugCandidatesEnabled,
     candidateDebugLogs,
-    historyEnabled,
-    setHistoryEnabled,
-    historyTop,
-    historyLastClickId,
-    historyOverrides,
-    historyTotalTicks,
     precisionRecallByThreshold,
     clearDiagnostics,
     mode,
@@ -222,12 +216,6 @@ export const DecisionGamePanel = () => {
         debugCandidatesEnabled={debugCandidatesEnabled}
         onToggleDebugCandidates={setDebugCandidatesEnabled}
         candidateDebugLogs={candidateDebugLogs}
-        historyEnabled={historyEnabled}
-        onToggleHistory={setHistoryEnabled}
-        historyTop={historyTop}
-        historyLastClickId={historyLastClickId}
-        historyOverrides={historyOverrides}
-        historyTotalTicks={historyTotalTicks}
       />
 
       {summary ? (

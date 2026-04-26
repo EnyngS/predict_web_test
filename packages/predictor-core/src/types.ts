@@ -1,4 +1,4 @@
-﻿export interface RectLike {
+export interface RectLike {
   left: number;
   right: number;
   top: number;
@@ -49,22 +49,16 @@ export interface PredictionState {
   candidateTargetIds: string[];
 }
 
-export type HistoryModelKind = 'prior' | 'neural';
+export type HistoryModelKind = 'neural';
 
 export type PredictorStrategy =
   | 'mouse'
-  | 'history'
-  | 'hybrid'
-  | 'history-prior'
   | 'history-neural'
-  | 'hybrid-prior'
   | 'hybrid-neural';
 
 export type PredictorSource =
   | 'mouse'
-  | 'history-prior'
   | 'history-neural'
-  | 'hybrid-prior'
   | 'hybrid-neural'
   | 'none';
 

@@ -1,6 +1,6 @@
 import type { PredictorSource, RawEvent, TargetLayout } from '../types';
 
-export interface KinematicIntentGateConfig {
+export interface IntentGateConfig {
   enabled?: boolean;
   windowMs?: number;
   minMoveEvents?: number;
@@ -12,7 +12,7 @@ export interface KinematicIntentGateConfig {
   nearTargetDistance?: number;
 }
 
-export interface KinematicIntentAssessment {
+export interface IntentGateResult {
   allowed: boolean;
   score: number;
   alignment: number;
@@ -24,7 +24,10 @@ export interface KinematicIntentAssessment {
   reason: string;
 }
 
-export const DEFAULT_KINEMATIC_INTENT_GATE: Required<KinematicIntentGateConfig> = {
+export type KinematicIntentGateConfig = IntentGateConfig;
+export type KinematicIntentAssessment = IntentGateResult;
+
+export const DEFAULT_INTENT_GATE: Required<IntentGateConfig> = {
   enabled: false,
   windowMs: 550,
   minMoveEvents: 2,
@@ -47,31 +50,31 @@ const getDistance = (
   target: Pick<TargetLayout, 'centerX' | 'centerY'>,
 ) => Math.hypot(target.centerX - point.x, target.centerY - point.y);
 
-export const shouldApplyKinematicGate = (source: PredictorSource) =>
-  source === 'mouse' || source === 'hybrid-prior' || source === 'hybrid-neural';
+export const shouldUseIntentGate = (source: PredictorSource) =>
+  source === 'mouse' || source === 'hybrid-neural';
 
-export const resolveKinematicIntentGateConfig = (
-  config?: KinematicIntentGateConfig,
-): Required<KinematicIntentGateConfig> => ({
-  enabled: config?.enabled ?? DEFAULT_KINEMATIC_INTENT_GATE.enabled,
-  windowMs: config?.windowMs ?? DEFAULT_KINEMATIC_INTENT_GATE.windowMs,
-  minMoveEvents: config?.minMoveEvents ?? DEFAULT_KINEMATIC_INTENT_GATE.minMoveEvents,
-  minAlignment: config?.minAlignment ?? DEFAULT_KINEMATIC_INTENT_GATE.minAlignment,
-  minClosing: config?.minClosing ?? DEFAULT_KINEMATIC_INTENT_GATE.minClosing,
-  minScore: config?.minScore ?? DEFAULT_KINEMATIC_INTENT_GATE.minScore,
+export const resolveIntentGateConfig = (
+  config?: IntentGateConfig,
+): Required<IntentGateConfig> => ({
+  enabled: config?.enabled ?? DEFAULT_INTENT_GATE.enabled,
+  windowMs: config?.windowMs ?? DEFAULT_INTENT_GATE.windowMs,
+  minMoveEvents: config?.minMoveEvents ?? DEFAULT_INTENT_GATE.minMoveEvents,
+  minAlignment: config?.minAlignment ?? DEFAULT_INTENT_GATE.minAlignment,
+  minClosing: config?.minClosing ?? DEFAULT_INTENT_GATE.minClosing,
+  minScore: config?.minScore ?? DEFAULT_INTENT_GATE.minScore,
   minBallisticSpeed:
-    config?.minBallisticSpeed ?? DEFAULT_KINEMATIC_INTENT_GATE.minBallisticSpeed,
+    config?.minBallisticSpeed ?? DEFAULT_INTENT_GATE.minBallisticSpeed,
   minDecelerationSpeed:
-    config?.minDecelerationSpeed ?? DEFAULT_KINEMATIC_INTENT_GATE.minDecelerationSpeed,
+    config?.minDecelerationSpeed ?? DEFAULT_INTENT_GATE.minDecelerationSpeed,
   nearTargetDistance:
-    config?.nearTargetDistance ?? DEFAULT_KINEMATIC_INTENT_GATE.nearTargetDistance,
+    config?.nearTargetDistance ?? DEFAULT_INTENT_GATE.nearTargetDistance,
 });
 
-export const assessKinematicIntent = (
+export const evaluateIntentGate = (
   recentEvents: RawEvent[],
   targetLayout: TargetLayout | undefined,
-  config: Required<KinematicIntentGateConfig>,
-): KinematicIntentAssessment => {
+  config: Required<IntentGateConfig>,
+): IntentGateResult => {
   if (!targetLayout) {
     return {
       allowed: false,
@@ -102,15 +105,14 @@ export const assessKinematicIntent = (
   }
 
   const segments = moveEvents.slice(1).map((event, index) => {
-    const prev = moveEvents[index];
-    const dtMs = Math.max(1, event.t - prev.t);
-    const dx = event.x - prev.x;
-    const dy = event.y - prev.y;
+    const previousEvent = moveEvents[index];
+    const deltaTimeMs = Math.max(1, event.t - previousEvent.t);
+    const dx = event.x - previousEvent.x;
+    const dy = event.y - previousEvent.y;
     return {
       dx,
       dy,
-      dtMs,
-      speed: Math.hypot(dx, dy) / (dtMs / 1000),
+      speed: Math.hypot(dx, dy) / (deltaTimeMs / 1000),
     };
   });
 
@@ -157,7 +159,8 @@ export const assessKinematicIntent = (
   );
   const startDistance = getDistance(firstEvent, targetLayout);
   const endDistance = getDistance(lastEvent, targetLayout);
-  const closing = startDistance > 1e-6 ? clamp((startDistance - endDistance) / startDistance) : 0;
+  const closing =
+    startDistance > 1e-6 ? clamp((startDistance - endDistance) / startDistance) : 0;
   const currentSpeed = lastSegment.speed;
   const previousSpeed = average(segments.slice(0, -1).map((segment) => segment.speed)) || currentSpeed;
   const speedTrend = currentSpeed - previousSpeed;
@@ -190,3 +193,8 @@ export const assessKinematicIntent = (
     reason: allowed ? 'pass' : 'kinematic-threshold',
   };
 };
+
+export const DEFAULT_KINEMATIC_INTENT_GATE = DEFAULT_INTENT_GATE;
+export const shouldApplyKinematicGate = shouldUseIntentGate;
+export const resolveKinematicIntentGateConfig = resolveIntentGateConfig;
+export const assessKinematicIntent = evaluateIntentGate;

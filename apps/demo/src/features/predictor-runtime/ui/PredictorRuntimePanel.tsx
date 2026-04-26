@@ -1,4 +1,4 @@
-﻿import {
+import {
   Badge,
   Button,
   Card,
@@ -30,15 +30,11 @@ const formatContext = (context: string[]) =>
 const formatSourceLabel = (source: string) => {
   switch (source) {
     case 'mouse':
-      return 'мышь';
-    case 'history-prior':
-      return 'история prior';
+      return 'heuristic';
     case 'history-neural':
-      return 'история neural';
-    case 'hybrid-prior':
-      return 'гибрид prior';
+      return 'history neural';
     case 'hybrid-neural':
-      return 'гибрид neural';
+      return 'hybrid neural';
     default:
       return 'нет сигнала';
   }
@@ -47,19 +43,11 @@ const formatSourceLabel = (source: string) => {
 const formatStrategyLabel = (strategy: string) => {
   switch (strategy) {
     case 'mouse':
-      return 'мышь';
-    case 'history-prior':
-      return 'история prior';
+      return 'heuristic';
     case 'history-neural':
-      return 'история neural';
-    case 'hybrid-prior':
-      return 'гибрид prior';
+      return 'history neural';
     case 'hybrid-neural':
-      return 'гибрид neural';
-    case 'history':
-      return 'история';
-    case 'hybrid':
-      return 'гибрид';
+      return 'hybrid neural';
     default:
       return strategy;
   }
@@ -87,15 +75,15 @@ const explainSource = (item: {
   historyWeight: number;
 }) => {
   if (item.source === 'mouse') {
-    return `Итог взят из эвристики мыши: ${item.mouseTargetId ?? 'нет'} (${(item.mouseConfidence ?? 0).toFixed(2)}).`;
+    return `Итог взят из heuristic-сигнала: ${item.mouseTargetId ?? 'нет'} (${(item.mouseConfidence ?? 0).toFixed(2)}).`;
   }
 
-  if (item.source === 'history-prior' || item.source === 'history-neural') {
-    return `Итог взят из history-модели: ${item.historyTargetId ?? 'нет'} (${(item.historyConfidence ?? 0).toFixed(2)}).`;
+  if (item.source === 'history-neural') {
+    return `Итог взят из history neural: ${item.historyTargetId ?? 'нет'} (${(item.historyConfidence ?? 0).toFixed(2)}).`;
   }
 
-  if (item.source === 'hybrid-prior' || item.source === 'hybrid-neural') {
-    return `Итог смешан: mouse ${item.mouseTargetId ?? 'нет'}, history ${item.historyTargetId ?? 'нет'}, вес history ${item.historyWeight.toFixed(2)}.`;
+  if (item.source === 'hybrid-neural') {
+    return `Итог смешан: heuristic ${item.mouseTargetId ?? 'нет'}, history ${item.historyTargetId ?? 'нет'}, вес history ${item.historyWeight.toFixed(2)}.`;
   }
 
   return 'Надёжного сигнала не было.';
@@ -124,11 +112,9 @@ const StatCard = ({
 );
 
 const strategyButtons = [
-  { value: 'mouse', label: 'мышь' },
-  { value: 'history-prior', label: 'история prior' },
-  { value: 'history-neural', label: 'история neural' },
-  { value: 'hybrid-prior', label: 'гибрид prior' },
-  { value: 'hybrid-neural', label: 'гибрид neural' },
+  { value: 'mouse', label: 'heuristic' },
+  { value: 'history-neural', label: 'history neural' },
+  { value: 'hybrid-neural', label: 'hybrid neural' },
 ] as const;
 
 const PredictorRuntimePanel = () => {
@@ -244,11 +230,11 @@ const PredictorRuntimePanel = () => {
               {formatSourceLabel(prediction.source)}.
             </Text>
             <Text size="sm">
-              Mouse: {prediction.mouse.predictedTargetId ?? 'нет'} ({(prediction.mouse.confidence ?? 0).toFixed(2)}).
+              Heuristic: {prediction.mouse.predictedTargetId ?? 'нет'} ({(prediction.mouse.confidence ?? 0).toFixed(2)}).
               History {history.model ?? 'нет'}: {history.predictedTargetId ?? 'нет'} ({(history.confidence ?? 0).toFixed(2)}).
             </Text>
             <Text size="sm">
-              Веса итогового решения: mouse {prediction.blend.mouseWeight.toFixed(2)}, history {prediction.blend.historyWeight.toFixed(2)}.
+              Веса итогового решения: heuristic {prediction.blend.mouseWeight.toFixed(2)}, history {prediction.blend.historyWeight.toFixed(2)}.
             </Text>
             <Text size="sm">Контекст истории: {formatContext(history.context)}</Text>
           </Stack>
@@ -376,7 +362,7 @@ const PredictorRuntimePanel = () => {
                         Факт: {item.actualTargetId}. Итоговый прогноз: {item.predictedTargetId ?? 'нет'} ({(item.confidence ?? 0).toFixed(2)}).
                       </Text>
                       <Text size="sm">
-                        Mouse: {item.mouseTargetId ?? 'нет'} ({(item.mouseConfidence ?? 0).toFixed(2)}). History {item.historyModel ?? 'нет'}: {item.historyTargetId ?? 'нет'} ({(item.historyConfidence ?? 0).toFixed(2)}).
+                        Heuristic: {item.mouseTargetId ?? 'нет'} ({(item.mouseConfidence ?? 0).toFixed(2)}). History {item.historyModel ?? 'нет'}: {item.historyTargetId ?? 'нет'} ({(item.historyConfidence ?? 0).toFixed(2)}).
                       </Text>
                       <Text size="sm">
                         Ранний сигнал: {item.hadSignal ? 'был' : 'не было'}. Lead: {formatLead(item.leadMs)}. Контекст истории: {formatContext(item.historyContext)}.

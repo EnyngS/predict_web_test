@@ -1,11 +1,11 @@
-﻿import * as tf from '@tensorflow/tfjs';
+import * as tf from '@tensorflow/tfjs';
 
 import {
   hasPositiveScores,
   normalizeScores,
   rankCandidates,
-} from '../_shared/scoring';
-import type { KeyValueStorage } from '../storage';
+} from '../../shared/scoring';
+import type { KeyValueStorage } from '../../storage';
 import type {
   NeuralHistoryModelConfig,
   NeuralHistoryScoreResult,
@@ -154,9 +154,13 @@ export class TinySasRecHistoryModel {
 
   constructor(
     storageKey: string,
-    _pageKey: string,
-    options?: TinySasRecHistoryModelOptions,
+    pageKeyOrOptions?: string | TinySasRecHistoryModelOptions,
+    maybeOptions?: TinySasRecHistoryModelOptions,
   ) {
+    const options =
+      typeof pageKeyOrOptions === 'string' || pageKeyOrOptions === undefined
+        ? maybeOptions
+        : pageKeyOrOptions;
     this.storageKey = storageKey;
     this.storage = options?.storage;
     this.config = resolveConfig(options);
@@ -509,4 +513,3 @@ export class TinySasRecHistoryModel {
     }
   }
 }
-

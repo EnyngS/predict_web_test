@@ -1,6 +1,12 @@
 # @diplom/predictor-react
 
-React hook for predicting the next user action from mouse movement, action history, or both.
+React hook for predictive UI.
+
+Supported strategies:
+
+- `mouse`: heuristic mode
+- `history-neural`: neural click history only
+- `hybrid-neural`: heuristic + neural history
 
 ## Install
 
@@ -8,7 +14,7 @@ React hook for predicting the next user action from mouse movement, action histo
 npm install @diplom/predictor-react react react-dom
 ```
 
-`@diplom/predictor-core` is installed automatically as a dependency.
+`@diplom/predictor-core` is installed automatically.
 
 ## Quick Start
 
@@ -17,13 +23,11 @@ import { usePredictor } from '@diplom/predictor-react';
 
 export function ProductActions() {
   const predictor = usePredictor({
-    strategy: 'hybrid',
+    strategy: 'hybrid-neural',
     actions: {
       buy: {
         minConfidence: 0.75,
-        onIntent: () => {
-          // prefetch checkout route, preload data, warm cache
-        },
+        onIntent: () => preloadCheckoutData(),
       },
     },
   });
@@ -32,10 +36,7 @@ export function ProductActions() {
     <div>
       <button
         ref={predictor.actions.ref('buy')}
-        onClick={predictor.actions.commit('buy', () => {
-          // actual business action after real click
-          // openCheckout();
-        })}
+        onClick={predictor.actions.commit('buy', () => openCheckout())}
       >
         Buy
       </button>
@@ -46,234 +47,82 @@ export function ProductActions() {
       >
         Add to wishlist
       </button>
-
-      <button
-        ref={predictor.registerTargetRef('share')}
-        onClick={() => predictor.recordAction('share')}
-      >
-        Share
-      </button>
     </div>
   );
 }
 ```
 
-## Hook API
-
-### Input
+## Main Options
 
 ```ts
 usePredictor({
-  strategy?: 'mouse' | 'history' | 'hybrid',
+  strategy?: 'mouse' | 'history-neural' | 'hybrid-neural',
   autoStart?: boolean,
   candidateCount?: number,
-  actions?: {
-    [targetId: string]: {
-      minConfidence?: number,
-      onIntent?: (context) => void,
-    }
-  },
   hybrid?: {
     mouseWeight?: number,
     historyWeight?: number,
   },
   history?: {
     storageKey?: string,
-    pageKey?: string,
-    decay?: number,
-    maxTargets?: number,
+    storage?: KeyValueStorage,
+    maxSequenceLength?: number,
+    embeddingDim?: number,
+    gruUnits?: number,
+    learningRate?: number,
+    trainingStepsPerClick?: number,
+    warmupMinObservations?: number,
+    hybridHistoryWeightMax?: number,
+    maxTargetCount?: number,
   },
   behavior?: {
     throttleMs?: number,
     sampleWindowMs?: number,
     predictionIntervalMs?: number,
     clickPredictionLeadMs?: number,
+    kinematicGate?: IntentGateConfig,
     eventSource?: EventSourceAdapter,
   },
-  onPrediction?: (prediction) => void,
-  onMetricsChange?: (metrics) => void,
 })
 ```
 
-### Output
+## Main Output
 
-- `registerTargetRef(targetId)` binds a DOM element as a candidate target.
-- `recordAction(targetId)` records the chosen action and returns click/alarm outcomes.
-- `actions.ref(targetId)` is a shortcut to bind refs through the action API.
-- `actions.trigger(targetId)` records a real action manually.
-- `actions.commit(targetId, fn)` wraps business logic so predictor tracking happens first and the app action runs right after.
-- `actions.state(targetId)` returns `{ isPredicted, confidence }` for one target.
-- `prediction` is the current prediction snapshot.
-- `metrics` is the accumulated runtime metrics object.
-- `strategy` is the current active strategy.
-- `setStrategy(next)` switches between `mouse`, `history`, and `hybrid`.
-- `start()` / `stop()` enable or pause tracking.
-- `reset()` clears in-memory prediction and metrics state.
-- `resetHistory()` clears persisted history prior.
+- `prediction`: current prediction snapshot
+- `metrics`: runtime metrics
+- `registerTargetRef(targetId)`: bind a DOM node to a target id
+- `recordAction(targetId)`: record a real click
+- `actions.ref(targetId)`: shortcut ref helper
+- `actions.commit(targetId, fn)`: record click first, then run app code
+- `setStrategy(next)`: switch between `mouse`, `history-neural`, and `hybrid-neural`
+- `resetHistory()`: clear persisted neural click history
 
 ## Prediction Snapshot
 
 `prediction` contains:
 
-- `predictedTargetId`: top predicted action.
-- `confidence`: normalized score of the top action.
-- `candidateTargetIds`: current candidate order.
-- `rankedCandidates`: ranked list with total score plus `mouseScore` and `historyScore`.
-- `mouse`: top prediction from mouse heuristic only.
-- `history`: top prediction from history prior only.
-- `source`: `mouse`, `history`, `hybrid`, or `none`.
+- `predictedTargetId`
+- `confidence`
+- `candidateTargetIds`
+- `rankedCandidates`
+- `mouse`: heuristic-only result
+- `history`: history-neural result
+- `source`: `mouse`, `history-neural`, `hybrid-neural`, or `none`
 
-## Metrics
+## Recommended Usage
 
-`metrics` contains:
+Use `actions[targetId].onIntent` for early side effects like prefetch or cache warmup.
 
-```ts
-{
-  ticks: number,
-  click: {
-    total: number,
-    correct: number,
-    accuracy: number,
-  },
-  alarm: {
-    tp: number,
-    fp: number,
-    fn: number,
-    precision: number,
-    recall: number,
-    avgLeadTimeMs: number | null,
-  },
-  history: {
-    overrides: number,
-    totalTicks: number,
-    overrideRate: number,
-  },
-}
-```
+Use `actions.commit(targetId, appAction)` for the real click path.
 
-Interpretation:
+This keeps the pipeline clear:
 
-- `click.accuracy`: how often the predicted action at click time matched the actual action.
-- `alarm.precision`: among triggered alarms, how many were correct.
-- `alarm.recall`: how many real positives were caught by alarms.
-- `alarm.avgLeadTimeMs`: average time between alarm fire and actual click for true positives.
-- `history.overrideRate`: how often hybrid mode replaced the mouse-only winner with history.
+1. predictor sees pointer movement
+2. predictor updates the current prediction
+3. predictor may fire `onIntent`
+4. user clicks
+5. predictor records the click and updates neural history
 
-## Example: Send Metrics to Analytics
+## Typed Actions
 
-```tsx
-import { useEffect } from 'react';
-import { usePredictor } from '@diplom/predictor-react';
-
-export function InstrumentedActions() {
-  const predictor = usePredictor({ strategy: 'hybrid' });
-
-  useEffect(() => {
-    if (!predictor.metrics.click.total) return;
-
-    void fetch('/api/predictor-metrics', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(predictor.metrics),
-    });
-  }, [predictor.metrics]);
-
-  return (
-    <button
-      ref={predictor.registerTargetRef('checkout')}
-      onClick={() => predictor.recordAction('checkout')}
-    >
-      Checkout
-    </button>
-  );
-}
-```
-
-## When to Use Each Strategy
-
-- `mouse`: best when current cursor intent matters more than prior behavior.
-- `history`: best when users repeatedly choose the same targets or flows.
-- `hybrid`: recommended default for product UI because it combines both signals.
-
-## Recommended App Pattern
-
-Use two separate concepts:
-
-- `actions[targetId].onIntent`
-  This is called automatically by the hook when the predictor is confident enough before the real click.
-  Use it for prefetch, preload, cache warmup, analytics, or soft UI hints.
-- `predictor.actions.commit(targetId, appAction)`
-  This is the real user action path after the click.
-  It records metrics/history and then runs your application code.
-
-Example:
-
-```tsx
-const predictor = usePredictor({
-  strategy: 'hybrid',
-  actions: {
-    checkout: {
-      minConfidence: 0.8,
-      onIntent: () => preloadCheckoutData(),
-    },
-  },
-});
-
-<button
-  ref={predictor.actions.ref('checkout')}
-  onClick={predictor.actions.commit('checkout', () => openCheckout())}
->
-  Checkout
-</button>
-```
-
-## Typed Actions Across the Tree
-
-If you want action registration lower in the tree with autocomplete for action ids, use the typed context factory.
-
-```tsx
-import {
-  createPredictorContext,
-  definePredictorActionIds,
-  usePredictor,
-} from '@diplom/predictor-react';
-
-const actionIds = definePredictorActionIds(['buy', 'wishlist', 'share'] as const);
-type ShopAction = (typeof actionIds)[number];
-
-const {
-  PredictorProvider,
-  usePredictorAction,
-} = createPredictorContext<ShopAction>();
-
-function ShopPredictorProvider({ children }: { children: React.ReactNode }) {
-  const predictor = usePredictor<ShopAction>({
-    strategy: 'hybrid',
-  });
-
-  return <PredictorProvider value={predictor}>{children}</PredictorProvider>;
-}
-
-function BuyButton() {
-  const buy = usePredictorAction('buy', {
-    minConfidence: 0.75,
-    onIntent: () => preloadCheckoutData(),
-  });
-
-  return (
-    <button
-      ref={buy.ref}
-      onClick={buy.commit(() => openCheckout())}
-    >
-      Buy
-    </button>
-  );
-}
-```
-
-This gives:
-
-- autocomplete for `'buy' | 'wishlist' | 'share'`
-- local registration close to the component that owns the action
-- no `useEffect` in app code
-- no prop drilling of predictor internals
+If you want typed ids across the tree, use `createPredictorContext(...)` and `definePredictorActionIds(...)`.

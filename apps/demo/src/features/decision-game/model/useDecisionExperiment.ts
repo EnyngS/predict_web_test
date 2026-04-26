@@ -18,12 +18,10 @@ import { useExperimentPredictionModel } from './useExperimentPredictionModel';
 import {
   createEmptyPredictionState,
   DEFAULT_DECISION_EXPERIMENT_CONSTANTS,
-  DEFAULT_DECISION_EXPERIMENT_HISTORY,
   DEFAULT_DECISION_EXPERIMENT_TARGETS,
 } from './defaults';
 import { capItems } from './helpers';
 import { generateTask } from './tasks';
-import { useDecisionExperimentHistory } from './useDecisionExperimentHistory';
 import { useDecisionExperimentMetrics } from './useDecisionExperimentMetrics';
 import { useDecisionExperimentPhase1 } from './useDecisionExperimentPhase1';
 import { useDecisionExperimentPhase2 } from './useDecisionExperimentPhase2';
@@ -40,6 +38,13 @@ import type {
 } from './types';
 
 const MAX_DEBUG_LOGS = 500;
+
+type HistoryBlendInput = {
+  basePredictedId: string | null;
+  baseConfidence: number | null;
+  candidateIds: string[];
+  trackStats?: boolean;
+};
 
 export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) => {
   const constants = {
@@ -75,7 +80,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
   );
   const defaultStorage = useMemo(() => createBrowserStorage(), []);
   const modelStorage = options.storage?.modelStorage ?? defaultStorage;
-  const historyStorage = options.history?.storage ?? modelStorage;
   const defaultEventSource = useMemo(() => createWindowEventAdapter(), []);
   const eventSource = options.behavior?.eventSource ?? defaultEventSource;
   const candidateCount = Math.min(constants.candidateCount, targets.length);
@@ -96,37 +100,16 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     resetTrainingHistory,
   } = useExperimentPredictionModel({ storage: modelStorage });
   const alarmPolicy = useMemo(() => new AlarmPolicy(), []);
-  const {
-    historyEnabled,
-    setHistoryEnabled,
-    historyTop,
-    historyLastClickId,
-    historyOverrides,
-    historyTotalTicks,
-    clearTop: clearHistoryTop,
-    resetStats: resetHistoryStats,
-    recordClick: recordHistoryClick,
-    applyToPrediction: applyHistoryToPrediction,
-  } = useDecisionExperimentHistory({
-    storageKey:
-      options.history?.storageKey ?? DEFAULT_DECISION_EXPERIMENT_HISTORY.storageKey,
-    pageKey: options.history?.pageKey ?? DEFAULT_DECISION_EXPERIMENT_HISTORY.pageKey,
-    decay: options.history?.decay ?? DEFAULT_DECISION_EXPERIMENT_HISTORY.decay,
-    maxTargets:
-      options.history?.maxTargets ?? DEFAULT_DECISION_EXPERIMENT_HISTORY.maxTargets,
-    weakConfidenceThreshold:
-      options.history?.weakConfidenceThreshold ??
-      DEFAULT_DECISION_EXPERIMENT_HISTORY.weakConfidenceThreshold,
-    bonusWeight:
-      options.history?.bonusWeight ?? DEFAULT_DECISION_EXPERIMENT_HISTORY.bonusWeight,
-    saveDebounceMs:
-      options.history?.saveDebounceMs ??
-      DEFAULT_DECISION_EXPERIMENT_HISTORY.saveDebounceMs,
-    enabledByDefault:
-      options.history?.enabledByDefault ??
-      DEFAULT_DECISION_EXPERIMENT_HISTORY.enabledByDefault,
-    storage: historyStorage,
-  });
+  const clearHistoryTop = useCallback(() => {}, []);
+  const resetHistoryStats = useCallback(() => {}, []);
+  const recordHistoryClick = useCallback((_targetId: string) => {}, []);
+  const applyHistoryToPrediction = useCallback(
+    ({ basePredictedId, baseConfidence }: HistoryBlendInput) => ({
+      predictedTargetId: basePredictedId,
+      confidence: baseConfidence,
+    }),
+    [],
+  );
   const {
     phase2Runs,
     currentRunId,
@@ -466,12 +449,6 @@ export const useDecisionExperiment = (options: DecisionExperimentOptions = {}) =
     debugCandidatesEnabled,
     setDebugCandidatesEnabled,
     candidateDebugLogs,
-    historyEnabled,
-    setHistoryEnabled,
-    historyTop,
-    historyLastClickId,
-    historyOverrides,
-    historyTotalTicks,
     precisionRecallByThreshold,
     clearDiagnostics,
     mode,

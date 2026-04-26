@@ -2,7 +2,7 @@
   "name": "@diplom/predictor-react",
   "version": "0.1.0",
   "private": false,
-  "description": "React hook for user action prediction with mouse, history, and hybrid strategies.",
+  "description": "React hook for heuristic, history-neural, and hybrid-neural user action prediction.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

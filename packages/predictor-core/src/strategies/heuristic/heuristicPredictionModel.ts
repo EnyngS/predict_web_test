@@ -1,74 +1,22 @@
-﻿import type { TrainingEpochLog } from '../metrics';
-import type { KeyValueStorage } from '../storage';
-import type { CandidateTrainingSample, FeaturePack } from '../types';
-import { normalizeScores, type ScoreRecord } from '../_shared/scoring';
-import { FEATURE_BASE_SIZE } from './features';
+import type { TrainingEpochLog } from '../../metrics/predictionMetrics';
+import type { KeyValueStorage } from '../../storage';
+import type { CandidateTrainingSample } from '../../types';
+import { FEATURE_BASE_SIZE } from '../../features/buildFeaturePack';
+import { predictHeuristicProbabilities } from './scoreHeuristicCandidates';
 
 export const DEFAULT_VALIDATION_SPLIT = 0.2;
-
-const EPSILON = 0.001;
 
 export interface PredictionModelState {
   status: 'not-trained' | 'training' | 'ready' | 'error';
   error?: string;
 }
 
-type MouseHeuristicModelOptions = {
+type PredictionModelOptions = {
   storage?: KeyValueStorage;
   storageKey?: string;
 };
 
-export const getMouseCandidateDistances = (
-  features: number[],
-  candidateCount: number,
-): number[] | null => {
-  if (!candidateCount) return null;
-  const startIndex = features.length - candidateCount;
-  if (startIndex < FEATURE_BASE_SIZE || startIndex < 0) return null;
-
-  const distances = features.slice(startIndex);
-  return distances.length === candidateCount ? distances : null;
-};
-
-export const predictMouseHeuristicProbabilities = (
-  features: number[],
-  candidateCount: number,
-): number[] | null => {
-  const distances = getMouseCandidateDistances(features, candidateCount);
-  if (!distances) return null;
-
-  const rawScores = distances.map(
-    (distance) => 1 / Math.max(distance + EPSILON, EPSILON),
-  );
-  const total = rawScores.reduce((sum, value) => sum + value, 0);
-
-  if (!total) {
-    return Array(candidateCount).fill(1 / candidateCount);
-  }
-
-  return rawScores.map((value) => value / total);
-};
-
-export const scoreMouseHeuristicPrediction = (
-  featurePack: FeaturePack | null | undefined,
-): ScoreRecord | null => {
-  if (!featurePack) return null;
-
-  const probabilities = predictMouseHeuristicProbabilities(
-    featurePack.features,
-    featurePack.candidateTargetIds.length,
-  );
-  if (!probabilities) return null;
-
-  const scores: ScoreRecord = {};
-  featurePack.candidateTargetIds.forEach((id, index) => {
-    scores[id] = probabilities[index] ?? 0;
-  });
-
-  return normalizeScores(featurePack.candidateTargetIds, scores);
-};
-
-export class MouseHeuristicModel {
+export class PredictionModel {
   state: PredictionModelState = { status: 'not-trained' };
 
   private featureSize?: number;
@@ -76,7 +24,7 @@ export class MouseHeuristicModel {
   private readonly storage?: KeyValueStorage;
   private readonly metaKey: string;
 
-  constructor(options?: MouseHeuristicModelOptions) {
+  constructor(options?: PredictionModelOptions) {
     this.storage = options?.storage;
     const storageKey = options?.storageKey ?? 'predictor-model';
     this.metaKey = `${storageKey}-meta`;
@@ -96,7 +44,7 @@ export class MouseHeuristicModel {
     }
 
     const featureSize = samples[0].features.length;
-    const consistent = samples.every(
+    const hasConsistentShape = samples.every(
       (sample) =>
         sample.features.length === featureSize &&
         sample.candidateTargetIds.length === outputSize &&
@@ -104,7 +52,7 @@ export class MouseHeuristicModel {
         sample.labelIndex < outputSize,
     );
 
-    if (!consistent) {
+    if (!hasConsistentShape) {
       this.state = { status: 'error', error: 'Inconsistent sample dimensions' };
       return [];
     }
@@ -120,20 +68,27 @@ export class MouseHeuristicModel {
   }
 
   predict(features: number[]): number[] | null {
-    if (this.state.status !== 'ready') return null;
+    if (this.state.status !== 'ready') {
+      return null;
+    }
+
     if (this.featureSize !== undefined && features.length !== this.featureSize) {
       return null;
     }
 
     const candidateCount =
       this.outputSize ?? Math.max(0, features.length - FEATURE_BASE_SIZE);
-    if (candidateCount <= 0) return null;
+    if (candidateCount <= 0) {
+      return null;
+    }
 
-    return predictMouseHeuristicProbabilities(features, candidateCount);
+    return predictHeuristicProbabilities(features, candidateCount);
   }
 
   async save(): Promise<void> {
-    if (this.state.status !== 'ready' || !this.storage) return;
+    if (this.state.status !== 'ready' || !this.storage) {
+      return;
+    }
 
     try {
       await this.storage.setItem(
@@ -155,22 +110,22 @@ export class MouseHeuristicModel {
     }
 
     try {
-      const raw = await this.storage.getItem(this.metaKey);
-      if (!raw) {
+      const rawState = await this.storage.getItem(this.metaKey);
+      if (!rawState) {
         this.state = { status: 'not-trained' };
         return;
       }
 
-      const parsed = JSON.parse(raw) as {
+      const parsedState = JSON.parse(rawState) as {
         featureSize?: number;
         outputSize?: number;
       };
 
-      if (typeof parsed.featureSize === 'number') {
-        this.featureSize = parsed.featureSize;
+      if (typeof parsedState.featureSize === 'number') {
+        this.featureSize = parsedState.featureSize;
       }
-      if (typeof parsed.outputSize === 'number') {
-        this.outputSize = parsed.outputSize;
+      if (typeof parsedState.outputSize === 'number') {
+        this.outputSize = parsedState.outputSize;
       }
 
       this.state =
@@ -188,7 +143,9 @@ export class MouseHeuristicModel {
     this.outputSize = undefined;
     this.state = { status: 'not-trained' };
 
-    if (!this.storage) return;
+    if (!this.storage) {
+      return;
+    }
 
     try {
       await this.storage.removeItem(this.metaKey);
@@ -197,3 +154,5 @@ export class MouseHeuristicModel {
     }
   }
 }
+
+export const MouseHeuristicModel = PredictionModel;

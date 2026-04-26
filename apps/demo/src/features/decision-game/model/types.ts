@@ -84,17 +84,6 @@ export type DecisionExperimentOptions = {
     | ((payload: DecisionExperimentSavePayload) => Promise<number | void> | number | void)
     | undefined;
   targets?: Target[];
-  history?: {
-    storageKey?: string;
-    pageKey?: string;
-    decay?: number;
-    maxTargets?: number;
-    weakConfidenceThreshold?: number;
-    bonusWeight?: number;
-    saveDebounceMs?: number;
-    enabledByDefault?: boolean;
-    storage?: KeyValueStorage;
-  };
   constants?: {
     candidateCount?: number;
     clickPredictionLeadMs?: number;

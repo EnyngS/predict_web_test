@@ -1,4 +1,4 @@
-﻿import type { KeyValueStorage } from '../storage';
+import type { KeyValueStorage } from '../../storage';
 
 export interface NeuralHistoryModelConfig {
   maxSequenceLength: number;
