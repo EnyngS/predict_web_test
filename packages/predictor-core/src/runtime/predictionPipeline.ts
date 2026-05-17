@@ -3,7 +3,10 @@ import type {
   TinySasRecHistoryModel,
 } from '../strategies/historyNeural';
 import { scoreHistoryNeuralCandidates } from '../strategies/historyNeural';
-import { scoreHeuristicCandidates } from '../strategies/heuristic';
+import {
+  scoreHeuristicCandidateDetails,
+  type HeuristicScoreResult,
+} from '../strategies/heuristic';
 import {
   combineHybridScores,
   computeHybridConfidence,
@@ -11,11 +14,12 @@ import {
 import {
   hasPositiveScores,
   rankCandidates,
-  toTopPrediction,
   type ScoreRecord,
 } from '../shared/scoring';
 import type {
   FeaturePack,
+  HeuristicPrediction,
+  HeuristicStrategyOptions,
   HistoryModelKind,
   HistoryPrediction,
   HybridStrategyOptions,
@@ -28,6 +32,34 @@ type ResolvedStrategy = {
   family: 'mouse' | 'history' | 'hybrid';
   historyModel: HistoryModelKind | null;
   source: PredictorSource;
+};
+
+const createEmptyHeuristicPrediction = (): HeuristicPrediction => ({
+  predictedTargetId: null,
+  confidence: null,
+  candidates: [],
+  hasReliableMotion: false,
+  isMoving: false,
+  margin: 0,
+  hasClearWinner: false,
+});
+
+const buildHeuristicPrediction = (
+  result: HeuristicScoreResult | null,
+): HeuristicPrediction => {
+  if (!result) {
+    return createEmptyHeuristicPrediction();
+  }
+
+  return {
+    predictedTargetId: result.predictedTargetId,
+    confidence: result.confidence,
+    candidates: result.candidates,
+    hasReliableMotion: result.hasReliableMotion,
+    isMoving: result.isMoving,
+    margin: result.margin,
+    hasClearWinner: result.hasClearWinner,
+  };
 };
 
 const resolveStrategy = (strategy: PredictorStrategy): ResolvedStrategy => {
@@ -114,10 +146,7 @@ export const buildEmptyPredictionSnapshot = (
     confidence: null,
     candidateTargetIds: [],
     rankedCandidates: [],
-    mouse: {
-      predictedTargetId: null,
-      confidence: null,
-    },
+    mouse: createEmptyHeuristicPrediction(),
     history: createEmptyHistoryPrediction(resolved.historyModel),
     blend: {
       mouseWeight: resolved.family === 'history' ? 0 : 1,
@@ -133,6 +162,7 @@ export const runPredictionPipeline = (params: {
   fallbackCandidateIds?: string[];
   historyNeural?: TinySasRecHistoryModel | null;
   hybrid?: HybridStrategyOptions;
+  heuristic?: HeuristicStrategyOptions;
 }): PredictionSnapshot => {
   const strategy = params.strategy ?? 'hybrid-neural';
   const resolved = resolveStrategy(strategy);
@@ -147,13 +177,17 @@ export const runPredictionPipeline = (params: {
     return buildEmptyPredictionSnapshot(strategy);
   }
 
-  const heuristicScores = scoreHeuristicCandidates(params.featurePack);
+  const heuristicResult = scoreHeuristicCandidateDetails(
+    params.featurePack,
+    params.heuristic,
+  );
+  const heuristicScores = heuristicResult?.scores ?? null;
   const historyResult = scoreHistoryNeuralCandidates(
     params.historyNeural,
     candidateTargetIds,
   );
   const historyScores = historyResult?.scores ?? null;
-  const mouse = toTopPrediction(candidateTargetIds, heuristicScores);
+  const mouse = buildHeuristicPrediction(heuristicResult);
   const history =
     resolved.family === 'mouse'
       ? createEmptyHistoryPrediction(null)

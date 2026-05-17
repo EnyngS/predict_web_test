@@ -134,5 +134,9 @@ export const buildFeaturePack = (
       ...candidateDistances,
     ],
     candidateTargetIds,
+    heuristicContext: {
+      events: sortedEvents,
+      layouts,
+    },
   };
 };

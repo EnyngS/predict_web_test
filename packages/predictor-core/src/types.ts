@@ -25,9 +25,15 @@ export interface RawEvent {
   clientY: number;
 }
 
+export interface HeuristicFeatureContext {
+  events: RawEvent[];
+  layouts: TargetLayout[];
+}
+
 export interface FeaturePack {
   features: number[];
   candidateTargetIds: string[];
+  heuristicContext?: HeuristicFeatureContext;
 }
 
 export interface PredictionState {
@@ -52,6 +58,41 @@ export type PredictorSource =
 export interface ComponentPrediction {
   predictedTargetId: string | null;
   confidence: number | null;
+}
+
+export interface HeuristicScoringWeights {
+  proximity?: number;
+  direction?: number;
+  approach?: number;
+  lookahead?: number;
+  hover?: number;
+}
+
+export interface HeuristicStrategyOptions {
+  weights?: HeuristicScoringWeights;
+}
+
+export interface HeuristicScoreBreakdown {
+  proximityScore: number;
+  directionScore: number;
+  approachScore: number;
+  lookaheadScore: number;
+  hoverScore: number;
+}
+
+export interface HeuristicCandidateDebug {
+  targetId: string;
+  score: number;
+  confidence: number;
+  breakdown: HeuristicScoreBreakdown;
+}
+
+export interface HeuristicPrediction extends ComponentPrediction {
+  candidates: HeuristicCandidateDebug[];
+  hasReliableMotion: boolean;
+  isMoving: boolean;
+  margin: number;
+  hasClearWinner: boolean;
 }
 
 export interface HistoryPrediction extends ComponentPrediction {
@@ -84,7 +125,7 @@ export interface PredictionSnapshot {
   confidence: number | null;
   candidateTargetIds: string[];
   rankedCandidates: RankedCandidateScore[];
-  mouse: ComponentPrediction;
+  mouse: HeuristicPrediction;
   history: HistoryPrediction;
   blend: {
     mouseWeight: number;

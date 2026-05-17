@@ -16,6 +16,8 @@ import {
 import { buildFeaturePack } from '../features';
 import type {
   AlarmOutcome,
+  HeuristicScoringWeights,
+  HeuristicStrategyOptions,
   HybridStrategyOptions,
   PredictionSnapshot,
   PredictorStrategy,
@@ -199,6 +201,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     sampleWindowMs?: number;
     predictionIntervalMs?: number;
     clickPredictionLeadMs?: number;
+    heuristicWeights?: HeuristicScoringWeights;
     kinematicGate?: IntentGateConfig;
   };
 } & PredictorControllerCallbacks;
@@ -213,6 +216,7 @@ export class PredictorController<ActionId extends string = string> {
 
   private readonly candidateCount: number;
   private readonly hybrid?: HybridStrategyOptions;
+  private readonly heuristic?: HeuristicStrategyOptions;
   private readonly alarmMinConfidence: number;
   private readonly earlySignalHoldMs = EARLY_SIGNAL_HOLD_MS;
   private readonly sampleWindowMs: number;
@@ -261,6 +265,9 @@ export class PredictorController<ActionId extends string = string> {
 
     this.candidateCount = Math.max(1, options.candidateCount ?? CANDIDATE_COUNT);
     this.hybrid = options.hybrid;
+    this.heuristic = options.behavior?.heuristicWeights
+      ? { weights: options.behavior.heuristicWeights }
+      : undefined;
     this.alarmMinConfidence = Math.max(0, options.alarmMinConfidence ?? 0);
     this.sampleWindowMs = options.behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
     this.predictionIntervalMs =
@@ -493,9 +500,10 @@ export class PredictorController<ActionId extends string = string> {
         moveEventCount,
         now,
       );
-      const canArmAlarm =
-        Boolean(effectivePrediction.predictedTargetId) &&
-        (effectivePrediction.confidence ?? 0) >= this.alarmMinConfidence;
+      const canArmAlarm = this.canUseEarlySignal(
+        effectivePrediction,
+        this.alarmMinConfidence,
+      );
       const tickResult = this.alarmPolicy.updateTick({
         targetId: canArmAlarm ? effectivePrediction.predictedTargetId : null,
         confidence: effectivePrediction.confidence,
@@ -586,6 +594,7 @@ export class PredictorController<ActionId extends string = string> {
       fallbackCandidateIds,
       historyNeural: this.historyNeural,
       hybrid: this.hybrid,
+      heuristic: this.heuristic,
     });
   }
 
@@ -603,7 +612,8 @@ export class PredictorController<ActionId extends string = string> {
       const isPredicted = prediction.predictedTargetId === targetId;
       const confidence = isPredicted ? prediction.confidence ?? 0 : 0;
       const minConfidence = config.minConfidence ?? 0.7;
-      const shouldFireIntent = isPredicted && confidence >= minConfidence;
+      const shouldFireIntent =
+        isPredicted && this.canUseEarlySignal(prediction, minConfidence);
       const wasActive = this.intentState[targetId] ?? false;
 
       if (shouldFireIntent && !wasActive && config.onIntent) {
@@ -645,6 +655,30 @@ export class PredictorController<ActionId extends string = string> {
     return evaluateIntentGate(recentEvents, targetLayout, this.intentGate).allowed;
   }
 
+  private canUseEarlySignal(
+    prediction: PredictionSnapshot,
+    minConfidence: number,
+  ) {
+    if (
+      !prediction.predictedTargetId ||
+      (prediction.confidence ?? 0) < minConfidence
+    ) {
+      return false;
+    }
+
+    if (!shouldUseIntentGate(prediction.source)) {
+      return prediction.source === 'history-neural';
+    }
+
+    return Boolean(
+      prediction.mouse.predictedTargetId &&
+        prediction.predictedTargetId === prediction.mouse.predictedTargetId &&
+        prediction.mouse.hasReliableMotion &&
+        prediction.mouse.isMoving &&
+        prediction.mouse.hasClearWinner,
+    );
+  }
+
   private incrementIntentGatedOff() {
     const nextMetrics: PredictorRuntimeMetrics = {
       ...this.state.metrics,
@@ -671,8 +705,7 @@ export class PredictorController<ActionId extends string = string> {
     now: number,
   ) {
     const isConfident =
-      Boolean(nextPrediction.predictedTargetId) &&
-      (nextPrediction.confidence ?? 0) >= this.alarmMinConfidence;
+      this.canUseEarlySignal(nextPrediction, this.alarmMinConfidence);
 
     if (isConfident) {
       this.heldPrediction = {
