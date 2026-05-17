@@ -30,19 +30,6 @@ export interface FeaturePack {
   candidateTargetIds: string[];
 }
 
-export interface TrainingSample {
-  features: number[];
-  candidateTargetIds: string[];
-  labelTargetId: string;
-}
-
-export interface CandidateTrainingSample {
-  features: number[];
-  candidateTargetIds: string[];
-  labelIndex: number;
-  labelTargetId: string;
-}
-
 export interface PredictionState {
   predictedTargetId: string | null;
   confidence: number | null;

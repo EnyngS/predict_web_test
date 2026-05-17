@@ -1,9 +1,7 @@
 import type {
   AlarmMetrics,
   AlarmOutcome,
-  CandidateTrainingSample,
   ClickMetrics,
-  TrainingSample,
 } from '../types';
 
 export interface ClickOutcome {
@@ -29,19 +27,6 @@ export interface PredictorRuntimeMetrics {
     overrideRate: number;
   };
 }
-
-export const toCandidateSamples = (
-  samples: TrainingSample[],
-  outputSize: number,
-): CandidateTrainingSample[] =>
-  samples
-    .map((sample) => {
-      if (sample.candidateTargetIds.length !== outputSize) return null;
-      const labelIndex = sample.candidateTargetIds.indexOf(sample.labelTargetId);
-      if (labelIndex === -1) return null;
-      return { ...sample, labelIndex };
-    })
-    .filter(Boolean) as CandidateTrainingSample[];
 
 export const computeAlarmMetrics = (outcomes: AlarmOutcome[]): AlarmMetrics => {
   const tp = outcomes.filter((item) => item.type === 'TP').length;

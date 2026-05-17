@@ -1,4 +1,4 @@
-import type { FeaturePack, RawEvent, TargetLayout, TrainingSample } from '../types';
+import type { FeaturePack, RawEvent, TargetLayout } from '../types';
 import { buildCandidateList, getDistanceToLayout } from './buildCandidateList';
 
 export const FEATURE_BASE_SIZE = 2 + 1 + 1 + 1 + 1 + 3 + 3 + 1;
@@ -134,26 +134,5 @@ export const buildFeaturePack = (
       ...candidateDistances,
     ],
     candidateTargetIds,
-  };
-};
-
-export const buildTrainingSample = (
-  events: RawEvent[],
-  layouts: TargetLayout[],
-  targetId: string,
-  candidateCount: number,
-): TrainingSample | null => {
-  const featurePack = buildFeaturePack(events, layouts, candidateCount);
-  if (!featurePack) {
-    return null;
-  }
-
-  if (!featurePack.candidateTargetIds.includes(targetId)) {
-    return null;
-  }
-
-  return {
-    ...featurePack,
-    labelTargetId: targetId,
   };
 };

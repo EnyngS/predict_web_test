@@ -78,7 +78,7 @@ test('hybrid-neural pipeline blends heuristic and history scores', async () => {
 
   const prediction = runPredictionPipeline({
     strategy: 'hybrid-neural',
-    featurePack: createFeaturePack(['A', 'B'], [0.4, 0.6]),
+    featurePack: createFeaturePack(['A', 'B'], [0.5, 0.5]),
     historyNeural,
     hybrid: {
       mouseWeight: 0.3,
