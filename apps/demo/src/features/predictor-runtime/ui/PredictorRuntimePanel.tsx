@@ -5,6 +5,7 @@ import {
   Group,
   SimpleGrid,
   Stack,
+  Switch,
   Text,
 } from '@mantine/core';
 
@@ -219,6 +220,27 @@ const PredictorRuntimePanel = () => {
             </Button>
           ))}
         </Group>
+
+        <Card withBorder padding="sm" radius="md">
+          <Group justify="space-between" align="center">
+            <Stack gap={2}>
+              <Text fw={600} size="sm">
+                Kinematic early-signal filter
+              </Text>
+              <Text size="xs" c="dimmed">
+                Off: prefetch uses only prediction confidence. On: also requires reliable mouse motion and the strict kinematic gate.
+              </Text>
+            </Stack>
+            <Switch
+              checked={runtime.earlySignalKinematicFilterEnabled}
+              disabled={runtime.sessionStatus === 'running'}
+              label={runtime.earlySignalKinematicFilterEnabled ? 'on' : 'off'}
+              onChange={(event) =>
+                runtime.setEarlySignalKinematicFilterEnabled(event.currentTarget.checked)
+              }
+            />
+          </Group>
+        </Card>
 
         <Card withBorder padding="sm" radius="md">
           <Stack gap={4}>

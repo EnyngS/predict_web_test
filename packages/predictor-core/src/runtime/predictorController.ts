@@ -202,6 +202,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     predictionIntervalMs?: number;
     clickPredictionLeadMs?: number;
     heuristicWeights?: HeuristicScoringWeights;
+    earlySignalKinematicFilter?: boolean;
     kinematicGate?: IntentGateConfig;
   };
 } & PredictorControllerCallbacks;
@@ -222,6 +223,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
+  private readonly earlySignalKinematicFilter: boolean;
   private readonly intentGate: Required<IntentGateConfig>;
 
   private callbacks: PredictorControllerCallbacks;
@@ -274,6 +276,8 @@ export class PredictorController<ActionId extends string = string> {
       options.behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
     this.clickPredictionLeadMs =
       options.behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
+    this.earlySignalKinematicFilter =
+      options.behavior?.earlySignalKinematicFilter ?? true;
     this.intentGate = resolveIntentGateConfig(options.behavior?.kinematicGate);
     this.callbacks = {
       onPrediction: options.onPrediction,
@@ -668,6 +672,10 @@ export class PredictorController<ActionId extends string = string> {
 
     if (!shouldUseIntentGate(prediction.source)) {
       return prediction.source === 'history-neural';
+    }
+
+    if (!this.earlySignalKinematicFilter) {
+      return true;
     }
 
     return Boolean(

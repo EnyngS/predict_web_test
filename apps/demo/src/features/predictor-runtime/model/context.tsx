@@ -41,8 +41,9 @@ export type DemoPredictorRuntimeConfig = {
     sampleWindowMs: number;
     predictionIntervalMs: number;
     clickPredictionLeadMs: number;
+    earlySignalKinematicFilter: boolean;
     kinematicGate: {
-      enabled: true;
+      enabled: boolean;
       windowMs: number;
       minMoveEvents: number;
       minAlignment: number;
@@ -56,7 +57,7 @@ export type DemoPredictorRuntimeConfig = {
 };
 
 const KINEMATIC_GATE = {
-  enabled: true as const,
+  enabled: false,
   windowMs: 550,
   minMoveEvents: 2,
   minAlignment: 0.45,
@@ -76,6 +77,7 @@ export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
     sampleWindowMs: 1000,
     predictionIntervalMs: 200,
     clickPredictionLeadMs: 0,
+    earlySignalKinematicFilter: false,
     kinematicGate: KINEMATIC_GATE,
   },
 };
@@ -198,6 +200,8 @@ export type DemoPredictorRuntimeValue = {
   resetSession: () => void;
   markIntent: (context: PredictorIntentContext<DemoPredictorActionId>) => void;
   markOpen: (targetId: DemoPredictorActionId, result: PredictorActionResult) => void;
+  earlySignalKinematicFilterEnabled: boolean;
+  setEarlySignalKinematicFilterEnabled: (enabled: boolean) => void;
 };
 
 const {
@@ -333,6 +337,10 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [prefetchStats, setPrefetchStats] = useState<DemoPrefetchStats>(
     createEmptyPrefetchStats(),
   );
+  const [
+    earlySignalKinematicFilterEnabled,
+    setEarlySignalKinematicFilterEnabled,
+  ] = useState(DEMO_PREDICTOR_CONFIG.behavior.earlySignalKinematicFilter);
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
   const prefetchEntriesRef = useRef(new Map<DemoPredictorActionId, DemoPrefetchEntry>());
@@ -341,11 +349,26 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     sessionStatusRef.current = sessionStatus;
   }, [sessionStatus]);
 
+  const predictorConfig = useMemo<DemoPredictorRuntimeConfig>(
+    () => ({
+      ...DEMO_PREDICTOR_CONFIG,
+      behavior: {
+        ...DEMO_PREDICTOR_CONFIG.behavior,
+        earlySignalKinematicFilter: earlySignalKinematicFilterEnabled,
+        kinematicGate: {
+          ...DEMO_PREDICTOR_CONFIG.behavior.kinematicGate,
+          enabled: earlySignalKinematicFilterEnabled,
+        },
+      },
+    }),
+    [earlySignalKinematicFilterEnabled],
+  );
+
   const predictor = usePredictor<DemoPredictorActionId>({
-    strategy: DEMO_PREDICTOR_CONFIG.defaultStrategy,
+    strategy: predictorConfig.defaultStrategy,
     autoStart: false,
-    alarmMinConfidence: DEMO_PREDICTOR_CONFIG.intentMinConfidence,
-    candidateCount: DEMO_PREDICTOR_CONFIG.candidateCount,
+    alarmMinConfidence: predictorConfig.intentMinConfidence,
+    candidateCount: predictorConfig.candidateCount,
     history: {
       maxSequenceLength: 5,
       maxTargetCount: demoPredictorActionIds.length + 2,
@@ -354,7 +377,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       warmupMinObservations: 12,
       hybridHistoryWeightMax: 0.35,
     },
-    behavior: DEMO_PREDICTOR_CONFIG.behavior,
+    behavior: predictorConfig.behavior,
   });
 
   const clearPrefetchEntries = useCallback((trackAsWaste: boolean) => {
@@ -593,7 +616,9 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
 
   const runtimeValue = useMemo<DemoPredictorRuntimeValue>(
     () => ({
-      config: DEMO_PREDICTOR_CONFIG,
+      config: predictorConfig,
+      earlySignalKinematicFilterEnabled,
+      setEarlySignalKinematicFilterEnabled,
       sessionStatus,
       startedAt,
       finishedAt,
@@ -610,9 +635,11 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     [
       finishSession,
       finishedAt,
+      earlySignalKinematicFilterEnabled,
       markIntent,
       markOpen,
       openedTargetId,
+      predictorConfig,
       prefetchedAtByTargetId,
       prefetchStats,
       recentClicks,

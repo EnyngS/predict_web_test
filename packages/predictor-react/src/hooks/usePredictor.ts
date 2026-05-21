@@ -97,6 +97,7 @@ export const usePredictor = <ActionId extends string = string>(
     [
       options.behavior?.clickPredictionLeadMs,
       options.behavior?.eventSource,
+      options.behavior?.earlySignalKinematicFilter,
       options.behavior?.kinematicGate?.enabled,
       options.behavior?.kinematicGate?.windowMs,
       options.behavior?.kinematicGate?.minMoveEvents,

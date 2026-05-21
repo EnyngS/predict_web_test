@@ -5,8 +5,8 @@ export {
   type EventSourceListeners,
   type PointerSourceEvent,
 } from './adapters/windowEventAdapter';
+export { definePredictorActionIds } from './actions/definePredictorActionIds';
 export { createPredictorContext } from './context/createPredictorContext';
-export { definePredictorActionIds } from './definePredictorActionIds';
 export { useBehaviorTracker } from './hooks/useBehaviorTracker';
 export {
   usePredictor,
