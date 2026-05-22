@@ -1,6 +1,6 @@
 import type {
   NeuralHistoryScoreResult,
-  TinySasRecHistoryModel,
+  NeuralHistoryModel,
 } from '../strategies/historyNeural';
 import { scoreHistoryNeuralCandidates } from '../strategies/historyNeural';
 import {
@@ -33,6 +33,23 @@ type ResolvedStrategy = {
   historyModel: HistoryModelKind | null;
   source: PredictorSource;
 };
+
+const createBlend = ({
+  family,
+  historyModel,
+}: ResolvedStrategy): PredictionSnapshot['blend'] => ({
+  mouseWeight: family === 'history' ? 0 : 1,
+  historyWeight: family === 'history' ? 1 : 0,
+  historyModel,
+});
+
+const createNeuralBlend = (
+  source: Extract<PredictorSource, 'mouse' | 'history-neural'>,
+): PredictionSnapshot['blend'] => ({
+  mouseWeight: source === 'mouse' ? 1 : 0,
+  historyWeight: source === 'history-neural' ? 1 : 0,
+  historyModel: 'neural',
+});
 
 const createEmptyHeuristicPrediction = (): HeuristicPrediction => ({
   predictedTargetId: null,
@@ -148,11 +165,7 @@ export const buildEmptyPredictionSnapshot = (
     rankedCandidates: [],
     mouse: createEmptyHeuristicPrediction(),
     history: createEmptyHistoryPrediction(resolved.historyModel),
-    blend: {
-      mouseWeight: resolved.family === 'history' ? 0 : 1,
-      historyWeight: resolved.family === 'mouse' ? 0 : resolved.family === 'history' ? 1 : 0,
-      historyModel: resolved.historyModel,
-    },
+    blend: createBlend(resolved),
   };
 };
 
@@ -160,7 +173,7 @@ export const runPredictionPipeline = (params: {
   strategy?: PredictorStrategy;
   featurePack?: FeaturePack | null;
   fallbackCandidateIds?: string[];
-  historyNeural?: TinySasRecHistoryModel | null;
+  historyNeural?: NeuralHistoryModel | null;
   hybrid?: HybridStrategyOptions;
   heuristic?: HeuristicStrategyOptions;
 }): PredictionSnapshot => {
@@ -192,25 +205,20 @@ export const runPredictionPipeline = (params: {
     resolved.family === 'mouse'
       ? createEmptyHistoryPrediction(null)
       : buildHistoryPrediction(historyResult);
+  const hasHeuristic = hasPositiveScores(candidateTargetIds, heuristicScores);
+  const hasHistory = hasPositiveScores(candidateTargetIds, historyScores);
 
   let finalScores: ScoreRecord | null = null;
   let source: PredictionSnapshot['source'] = 'none';
-  let blend = {
-    mouseWeight: resolved.family === 'history' ? 0 : 1,
-    historyWeight: resolved.family === 'mouse' ? 0 : resolved.family === 'history' ? 1 : 0,
-    historyModel: resolved.historyModel,
-  };
+  let blend = createBlend(resolved);
 
   if (resolved.family === 'mouse') {
     finalScores = heuristicScores;
-    source = hasPositiveScores(candidateTargetIds, heuristicScores) ? 'mouse' : 'none';
+    source = hasHeuristic ? 'mouse' : 'none';
   } else if (resolved.family === 'history') {
     finalScores = historyScores;
-    source = hasPositiveScores(candidateTargetIds, historyScores) ? 'history-neural' : 'none';
-  } else if (
-    hasPositiveScores(candidateTargetIds, heuristicScores) &&
-    hasPositiveScores(candidateTargetIds, historyScores)
-  ) {
+    source = hasHistory ? 'history-neural' : 'none';
+  } else if (hasHeuristic && hasHistory) {
     const combined = combineHybridScores({
       candidateIds: candidateTargetIds,
       heuristicScores: heuristicScores as ScoreRecord,
@@ -221,14 +229,14 @@ export const runPredictionPipeline = (params: {
     finalScores = combined.scores;
     source = combined.source;
     blend = combined.blend;
-  } else if (hasPositiveScores(candidateTargetIds, heuristicScores)) {
+  } else if (hasHeuristic) {
     finalScores = heuristicScores;
     source = 'mouse';
-    blend = { mouseWeight: 1, historyWeight: 0, historyModel: 'neural' };
-  } else if (hasPositiveScores(candidateTargetIds, historyScores)) {
+    blend = createNeuralBlend(source);
+  } else if (hasHistory) {
     finalScores = historyScores;
     source = 'history-neural';
-    blend = { mouseWeight: 0, historyWeight: 1, historyModel: 'neural' };
+    blend = createNeuralBlend(source);
   }
 
   if (!hasPositiveScores(candidateTargetIds, finalScores)) {
@@ -249,17 +257,18 @@ export const runPredictionPipeline = (params: {
     historyScores,
   );
   const top = rankedCandidates[0];
-  const confidence =
-    source === 'mouse'
-      ? mouse.confidence
-      : source === 'history-neural'
-        ? history.confidence
-        : computeHybridConfidence({
-            rankedCandidates,
-            heuristicConfidence: mouse.confidence,
-            historyConfidence: history.confidence,
-            historyWeight: blend.historyWeight,
-          });
+  let confidence = mouse.confidence;
+
+  if (source === 'history-neural') {
+    confidence = history.confidence;
+  } else if (source === 'hybrid-neural') {
+    confidence = computeHybridConfidence({
+      rankedCandidates,
+      heuristicConfidence: mouse.confidence,
+      historyConfidence: history.confidence,
+      historyWeight: blend.historyWeight,
+    });
+  }
 
   return {
     strategy,

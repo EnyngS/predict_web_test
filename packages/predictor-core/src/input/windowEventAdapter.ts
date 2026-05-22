@@ -41,6 +41,12 @@ const getNow = () => {
   return Date.now();
 };
 
+const toPointerSourceEvent = (event: { clientX: number; clientY: number }) => ({
+  clientX: event.clientX,
+  clientY: event.clientY,
+  timestamp: getNow(),
+});
+
 export const createWindowEventAdapter = (): EventSourceAdapter => ({
   start(listeners) {
     const win = getWindow();
@@ -49,19 +55,11 @@ export const createWindowEventAdapter = (): EventSourceAdapter => ({
     }
 
     const moveHandler = (event: { clientX: number; clientY: number }) => {
-      listeners.onMove({
-        clientX: event.clientX,
-        clientY: event.clientY,
-        timestamp: getNow(),
-      });
+      listeners.onMove(toPointerSourceEvent(event));
     };
 
     const clickHandler = (event: { clientX: number; clientY: number }) => {
-      listeners.onClick({
-        clientX: event.clientX,
-        clientY: event.clientY,
-        timestamp: getNow(),
-      });
+      listeners.onClick(toPointerSourceEvent(event));
     };
 
     win.addEventListener('mousemove', moveHandler, { passive: true });
@@ -75,13 +73,9 @@ export const createWindowEventAdapter = (): EventSourceAdapter => ({
 
   getViewportSize() {
     const win = getWindow();
-    if (!win) {
-      return { width: 1, height: 1 };
-    }
-
     return {
-      width: win.innerWidth || 1,
-      height: win.innerHeight || 1,
+      width: win?.innerWidth || 1,
+      height: win?.innerHeight || 1,
     };
   },
 

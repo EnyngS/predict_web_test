@@ -29,7 +29,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "clean": "rimraf dist",
-    "test": "node test/predictionPipeline.test.mjs && node test/heuristicScoring.test.mjs && node test/intentGate.test.mjs && node test/tinySasRecHistoryModel.test.mjs && node test/alarmPolicy.test.mjs"
+    "test": "node test/predictionPipeline.test.mjs && node test/heuristicScoring.test.mjs && node test/intentGate.test.mjs && node test/neuralHistoryModel.test.mjs && node test/alarmPolicy.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.10.4",

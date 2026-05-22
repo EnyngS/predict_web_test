@@ -39,8 +39,8 @@ import {
   type IntentGateConfig,
 } from './intentGate';
 import {
-  TinySasRecHistoryModel,
-  type TinySasRecHistoryModelOptions,
+  NeuralHistoryModel,
+  type NeuralHistoryModelOptions,
 } from '../strategies/historyNeural';
 import type { KeyValueStorage } from '../storage';
 import { BehaviorTracker } from '../input/behaviorTracker';
@@ -191,7 +191,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
   candidateCount?: number;
   hybrid?: HybridStrategyOptions;
   actions?: PredictorActionsConfig<ActionId>;
-  history?: Omit<TinySasRecHistoryModelOptions, 'storage'> & {
+  history?: Omit<NeuralHistoryModelOptions, 'storage'> & {
     storageKey?: string;
     storage?: KeyValueStorage;
   };
@@ -213,7 +213,7 @@ export class PredictorController<ActionId extends string = string> {
   private readonly behaviorTracker: BehaviorTracker;
   private readonly targetRegistry: TargetRegistry;
   private readonly alarmPolicy = new AlarmPolicy();
-  private readonly historyNeural: TinySasRecHistoryModel;
+  private readonly historyNeural: NeuralHistoryModel;
 
   private readonly candidateCount: number;
   private readonly hybrid?: HybridStrategyOptions;
@@ -242,43 +242,42 @@ export class PredictorController<ActionId extends string = string> {
   constructor(options: PredictorControllerOptions<ActionId> = {}) {
     const strategy = options.strategy ?? 'hybrid-neural';
     const autoStart = options.autoStart ?? true;
-    const historyStorage = options.history?.storage ?? createBrowserStorage();
+    const behavior = options.behavior;
+    const history = options.history;
+    const historyStorage = history?.storage ?? createBrowserStorage();
 
-    this.eventSource = options.behavior?.eventSource ?? createWindowEventAdapter();
+    this.eventSource = behavior?.eventSource ?? createWindowEventAdapter();
     this.targetRegistry = new TargetRegistry();
     this.behaviorTracker = new BehaviorTracker({
-      throttleMs: options.behavior?.throttleMs ?? MOVE_THROTTLE_MS,
+      throttleMs: behavior?.throttleMs ?? MOVE_THROTTLE_MS,
       eventSource: this.eventSource,
     });
-    this.historyNeural = new TinySasRecHistoryModel(
-      options.history?.storageKey ?? DEFAULT_NEURAL_HISTORY_STORAGE_KEY,
+    this.historyNeural = new NeuralHistoryModel(
+      history?.storageKey ?? DEFAULT_NEURAL_HISTORY_STORAGE_KEY,
       {
         storage: historyStorage,
-        maxSequenceLength: options.history?.maxSequenceLength,
-        embeddingDim: options.history?.embeddingDim,
-        gruUnits: options.history?.gruUnits,
-        learningRate: options.history?.learningRate,
-        trainingStepsPerClick: options.history?.trainingStepsPerClick,
-        warmupMinObservations: options.history?.warmupMinObservations,
-        hybridHistoryWeightMax: options.history?.hybridHistoryWeightMax,
-        maxTargetCount: options.history?.maxTargetCount,
+        maxSequenceLength: history?.maxSequenceLength,
+        embeddingDim: history?.embeddingDim,
+        gruUnits: history?.gruUnits,
+        learningRate: history?.learningRate,
+        trainingStepsPerClick: history?.trainingStepsPerClick,
+        warmupMinObservations: history?.warmupMinObservations,
+        hybridHistoryWeightMax: history?.hybridHistoryWeightMax,
+        maxTargetCount: history?.maxTargetCount,
       },
     );
 
     this.candidateCount = Math.max(1, options.candidateCount ?? CANDIDATE_COUNT);
     this.hybrid = options.hybrid;
-    this.heuristic = options.behavior?.heuristicWeights
-      ? { weights: options.behavior.heuristicWeights }
+    this.heuristic = behavior?.heuristicWeights
+      ? { weights: behavior.heuristicWeights }
       : undefined;
     this.alarmMinConfidence = Math.max(0, options.alarmMinConfidence ?? 0);
-    this.sampleWindowMs = options.behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
-    this.predictionIntervalMs =
-      options.behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
-    this.clickPredictionLeadMs =
-      options.behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
-    this.earlySignalKinematicFilter =
-      options.behavior?.earlySignalKinematicFilter ?? true;
-    this.intentGate = resolveIntentGateConfig(options.behavior?.kinematicGate);
+    this.sampleWindowMs = behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
+    this.predictionIntervalMs = behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
+    this.clickPredictionLeadMs = behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
+    this.earlySignalKinematicFilter = behavior?.earlySignalKinematicFilter ?? true;
+    this.intentGate = resolveIntentGateConfig(behavior?.kinematicGate);
     this.callbacks = {
       onPrediction: options.onPrediction,
       onMetricsChange: options.onMetricsChange,
@@ -367,17 +366,11 @@ export class PredictorController<ActionId extends string = string> {
     this.alarmPolicy.reset();
     this.clickOutcomes = [];
     this.alarmOutcomes = [];
-    Object.keys(this.intentState).forEach((key) => {
-      delete this.intentState[key];
-    });
+    this.clearIntentState();
 
     const nextPrediction = buildEmptyPredictionSnapshot(this.state.strategy);
     const nextMetrics = createEmptyPredictorRuntimeMetrics();
-    this.emitPrediction(nextPrediction);
-    this.emitMetrics(nextMetrics);
-    this.setState({
-      prediction: nextPrediction,
-      metrics: nextMetrics,
+    this.commitPrediction(nextPrediction, nextMetrics, {
       alarmState: this.alarmPolicy.getState(),
       alarmStats: this.alarmPolicy.getStats(),
     });
@@ -428,11 +421,7 @@ export class PredictorController<ActionId extends string = string> {
       alarm: computeAlarmMetrics(this.alarmOutcomes),
     };
 
-    this.emitPrediction(actionPrediction);
-    this.emitMetrics(nextMetrics);
-    this.setState({
-      prediction: actionPrediction,
-      metrics: nextMetrics,
+    this.commitPrediction(actionPrediction, nextMetrics, {
       alarmState: alarmResult.state,
       alarmStats: alarmResult.stats,
       historyLastTargetId: targetId,
@@ -473,10 +462,7 @@ export class PredictorController<ActionId extends string = string> {
     this.behaviorTracker.destroy();
     this.targetRegistry.destroy();
     this.historyNeural.destroy();
-    if (this.historySaveTimer) {
-      globalThis.clearTimeout(this.historySaveTimer);
-      this.historySaveTimer = null;
-    }
+    this.clearHistorySaveTimer();
     this.listeners.clear();
   };
 
@@ -534,11 +520,7 @@ export class PredictorController<ActionId extends string = string> {
         ),
       };
 
-      this.emitPrediction(effectivePrediction);
-      this.emitMetrics(nextMetrics);
-      this.setState({
-        prediction: effectivePrediction,
-        metrics: nextMetrics,
+      this.commitPrediction(effectivePrediction, nextMetrics, {
         alarmState: tickResult.state,
         alarmStats: tickResult.stats,
       });
@@ -554,14 +536,19 @@ export class PredictorController<ActionId extends string = string> {
   }
 
   private scheduleHistorySave() {
-    if (this.historySaveTimer) {
-      globalThis.clearTimeout(this.historySaveTimer);
-    }
+    this.clearHistorySaveTimer();
 
     this.historySaveTimer = globalThis.setTimeout(() => {
       void this.historyNeural.save();
       this.historySaveTimer = null;
     }, HISTORY_SAVE_DEBOUNCE_MS);
+  }
+
+  private clearHistorySaveTimer() {
+    if (!this.historySaveTimer) return;
+
+    globalThis.clearTimeout(this.historySaveTimer);
+    this.historySaveTimer = null;
   }
 
   private buildPredictionSnapshot(params?: {
@@ -697,6 +684,22 @@ export class PredictorController<ActionId extends string = string> {
 
     this.emitMetrics(nextMetrics);
     this.setState({ metrics: nextMetrics });
+  }
+
+  private clearIntentState() {
+    Object.keys(this.intentState).forEach((key) => {
+      delete this.intentState[key];
+    });
+  }
+
+  private commitPrediction(
+    prediction: PredictionSnapshot,
+    metrics: PredictorRuntimeMetrics,
+    nextState: Partial<PredictorControllerState> = {},
+  ) {
+    this.emitPrediction(prediction);
+    this.emitMetrics(metrics);
+    this.setState({ prediction, metrics, ...nextState });
   }
 
   private emitPrediction(prediction: PredictionSnapshot) {

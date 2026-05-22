@@ -11,6 +11,12 @@ const DEFAULT_HISTORY_WEIGHT = 0.3;
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
 
+const neuralBlend = (mouseWeight: number, historyWeight: number) => ({
+  mouseWeight,
+  historyWeight,
+  historyModel: 'neural' as const,
+});
+
 const computeRankingConfidence = (rankedCandidates: RankedCandidateScore[]) => {
   const top1 = rankedCandidates[0]?.score ?? 0;
   const top2 = rankedCandidates[1]?.score ?? 0;
@@ -42,11 +48,7 @@ export const combineHybridScores = (params: {
   if (warmedHistoryWeight <= 0) {
     return {
       scores: params.heuristicScores,
-      blend: {
-        mouseWeight: 1,
-        historyWeight: 0,
-        historyModel: 'neural' as const,
-      },
+      blend: neuralBlend(1, 0),
       source: 'mouse' as const,
     };
   }
@@ -64,11 +66,7 @@ export const combineHybridScores = (params: {
 
   return {
     scores: normalizeScores(params.candidateIds, scores),
-    blend: {
-      mouseWeight,
-      historyWeight,
-      historyModel: 'neural' as const,
-    },
+    blend: neuralBlend(mouseWeight, historyWeight),
     source: 'hybrid-neural' as const,
   };
 };

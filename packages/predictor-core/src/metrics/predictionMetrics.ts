@@ -29,50 +29,47 @@ export interface PredictorRuntimeMetrics {
 }
 
 export const computeAlarmMetrics = (outcomes: AlarmOutcome[]): AlarmMetrics => {
-  const tp = outcomes.filter((item) => item.type === 'TP').length;
-  const fp = outcomes.filter((item) => item.type === 'FP').length;
-  const fn = outcomes.filter((item) => item.type === 'FN').length;
-  const leadTimes = outcomes
-    .filter((item) => item.type === 'TP' && typeof item.leadTimeMs === 'number')
-    .map((item) => item.leadTimeMs as number);
+  let tp = 0;
+  let fp = 0;
+  let fn = 0;
+  let leadSum = 0;
+  let leadCount = 0;
 
+  outcomes.forEach((item) => {
+    if (item.type === 'TP') {
+      tp += 1;
+      if (typeof item.leadTimeMs === 'number') {
+        leadSum += item.leadTimeMs;
+        leadCount += 1;
+      }
+    } else if (item.type === 'FP') {
+      fp += 1;
+    } else {
+      fn += 1;
+    }
+  });
+
+  const avgLeadTimeMs = leadCount ? leadSum / leadCount : null;
   const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
   const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
-  const avgLeadTimeMs = leadTimes.length
-    ? leadTimes.reduce((sum, value) => sum + value, 0) / leadTimes.length
-    : null;
 
   return { tp, fp, fn, precision, recall, avgLeadTimeMs };
 };
 
 export const computeClickMetrics = (clicks: ClickOutcome[]): ClickMetrics => {
   const total = clicks.length;
-  const correct = clicks.filter((item) => item.isCorrect).length;
-  const accuracy = total ? correct / total : 0;
-  return { total, correct, accuracy };
+  const correct = clicks.reduce(
+    (sum, item) => sum + (item.isCorrect ? 1 : 0),
+    0,
+  );
+
+  return { total, correct, accuracy: total ? correct / total : 0 };
 };
 
 export const createEmptyPredictorRuntimeMetrics = (): PredictorRuntimeMetrics => ({
   ticks: 0,
-  click: {
-    total: 0,
-    correct: 0,
-    accuracy: 0,
-  },
-  alarm: {
-    tp: 0,
-    fp: 0,
-    fn: 0,
-    precision: 0,
-    recall: 0,
-    avgLeadTimeMs: null,
-  },
-  intent: {
-    gatedOff: 0,
-  },
-  history: {
-    overrides: 0,
-    totalTicks: 0,
-    overrideRate: 0,
-  },
+  click: computeClickMetrics([]),
+  alarm: computeAlarmMetrics([]),
+  intent: { gatedOff: 0 },
+  history: { overrides: 0, totalTicks: 0, overrideRate: 0 },
 });

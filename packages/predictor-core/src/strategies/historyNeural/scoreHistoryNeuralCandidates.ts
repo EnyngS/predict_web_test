@@ -1,8 +1,8 @@
 import type { NeuralHistoryScoreResult } from './types';
-import type { TinySasRecHistoryModel } from './tinySasRecHistoryModel';
+import type { NeuralHistoryModel } from './neuralHistoryModel';
 
 export const scoreHistoryNeuralCandidates = (
-  historyModel: Pick<TinySasRecHistoryModel, 'scoreCandidates'> | null | undefined,
+  historyModel: Pick<NeuralHistoryModel, 'scoreCandidates'> | null | undefined,
   candidateIds: string[],
 ): NeuralHistoryScoreResult | null => {
   if (!historyModel || !candidateIds.length) {

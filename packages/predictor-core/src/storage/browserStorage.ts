@@ -33,12 +33,10 @@ export const createBrowserStorage = (
     getItem(key: string) {
       const namespacedKey = keyOf(key);
       const storage = getLocalStorage();
-      if (storage) {
-        try {
-          return storage.getItem(namespacedKey);
-        } catch {
-          return memory.get(namespacedKey) ?? null;
-        }
+      try {
+        if (storage) return storage.getItem(namespacedKey);
+      } catch {
+        return memory.get(namespacedKey) ?? null;
       }
 
       return memory.get(namespacedKey) ?? null;
@@ -47,13 +45,11 @@ export const createBrowserStorage = (
     setItem(key: string, value: string) {
       const namespacedKey = keyOf(key);
       const storage = getLocalStorage();
-      if (storage) {
-        try {
-          storage.setItem(namespacedKey, value);
-          return;
-        } catch {
-          // Fallback to in-memory storage when localStorage is unavailable.
-        }
+      try {
+        storage?.setItem(namespacedKey, value);
+        if (storage) return;
+      } catch {
+        // Fallback to in-memory storage when localStorage is unavailable.
       }
 
       memory.set(namespacedKey, value);
@@ -62,12 +58,10 @@ export const createBrowserStorage = (
     removeItem(key: string) {
       const namespacedKey = keyOf(key);
       const storage = getLocalStorage();
-      if (storage) {
-        try {
-          storage.removeItem(namespacedKey);
-        } catch {
-          // Ignore localStorage failures.
-        }
+      try {
+        storage?.removeItem(namespacedKey);
+      } catch {
+        // Ignore localStorage failures.
       }
 
       memory.delete(namespacedKey);

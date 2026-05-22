@@ -1,3 +1,3 @@
 export * from './scoreHistoryNeuralCandidates';
-export * from './tinySasRecHistoryModel';
+export * from './neuralHistoryModel';
 export * from './types';

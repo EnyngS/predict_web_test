@@ -11,12 +11,12 @@ export interface NeuralHistoryModelConfig {
   maxTargetCount: number;
 }
 
-export interface TinySasRecHistoryModelOptions
+export interface NeuralHistoryModelOptions
   extends Partial<NeuralHistoryModelConfig> {
   storage?: KeyValueStorage;
 }
 
-export interface PersistedTinySasRecHistoryState {
+export interface PersistedNeuralHistoryState {
   version: 2;
   recentTargets: string[];
   targetIds: string[];

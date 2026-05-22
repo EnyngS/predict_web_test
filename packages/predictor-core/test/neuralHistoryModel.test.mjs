@@ -1,10 +1,10 @@
 ﻿import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TinySasRecHistoryModel } from '../dist/index.js';
+import { NeuralHistoryModel } from '../dist/index.js';
 
 test('neural history predicts D after repeated A->B->C sequences', async () => {
-  const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
+  const model = new NeuralHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 4,
     embeddingDim: 8,
     gruUnits: 12,
@@ -35,7 +35,7 @@ test('neural history predicts D after repeated A->B->C sequences', async () => {
 });
 
 test('predictTopK returns a sorted list of known targets', async () => {
-  const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
+  const model = new NeuralHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 4,
     embeddingDim: 8,
     gruUnits: 12,
@@ -65,7 +65,7 @@ test('predictTopK returns a sorted list of known targets', async () => {
 });
 
 test('neural history follows a simple A->B->C cycle without sticking to one class', async () => {
-  const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
+  const model = new NeuralHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 5,
     embeddingDim: 8,
     gruUnits: 16,
@@ -88,7 +88,7 @@ test('neural history follows a simple A->B->C cycle without sticking to one clas
 });
 
 test('neural history survives serialize/hydrate roundtrip', async () => {
-  const model = new TinySasRecHistoryModel('test-neural-history', 'page', {
+  const model = new NeuralHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 4,
     embeddingDim: 8,
     gruUnits: 12,
@@ -107,7 +107,7 @@ test('neural history survives serialize/hydrate roundtrip', async () => {
   const before = model.scoreCandidates(['checkout', 'wishlist']);
   const persisted = model.serialize();
 
-  const restored = new TinySasRecHistoryModel('test-neural-history', 'page', {
+  const restored = new NeuralHistoryModel('test-neural-history', 'page', {
     maxSequenceLength: 4,
     embeddingDim: 8,
     gruUnits: 12,

@@ -39,6 +39,10 @@ export const DEFAULT_INTENT_GATE: Required<IntentGateConfig> = {
   nearTargetDistance: 0.07,
 };
 
+const CONFIG_KEYS = Object.keys(DEFAULT_INTENT_GATE) as Array<
+  keyof Required<IntentGateConfig>
+>;
+
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
 
@@ -50,25 +54,31 @@ const getDistance = (
   target: Pick<TargetLayout, 'centerX' | 'centerY'>,
 ) => Math.hypot(target.centerX - point.x, target.centerY - point.y);
 
+const reject = (
+  reason: string,
+  sampleSize = 0,
+  currentSpeed = 0,
+): IntentGateResult => ({
+  allowed: false,
+  score: 0,
+  alignment: 0,
+  closing: 0,
+  commitment: 0,
+  currentSpeed,
+  speedTrend: 0,
+  sampleSize,
+  reason,
+});
+
 export const shouldUseIntentGate = (source: PredictorSource) =>
   source === 'mouse' || source === 'hybrid-neural';
 
 export const resolveIntentGateConfig = (
   config?: IntentGateConfig,
-): Required<IntentGateConfig> => ({
-  enabled: config?.enabled ?? DEFAULT_INTENT_GATE.enabled,
-  windowMs: config?.windowMs ?? DEFAULT_INTENT_GATE.windowMs,
-  minMoveEvents: config?.minMoveEvents ?? DEFAULT_INTENT_GATE.minMoveEvents,
-  minAlignment: config?.minAlignment ?? DEFAULT_INTENT_GATE.minAlignment,
-  minClosing: config?.minClosing ?? DEFAULT_INTENT_GATE.minClosing,
-  minScore: config?.minScore ?? DEFAULT_INTENT_GATE.minScore,
-  minBallisticSpeed:
-    config?.minBallisticSpeed ?? DEFAULT_INTENT_GATE.minBallisticSpeed,
-  minDecelerationSpeed:
-    config?.minDecelerationSpeed ?? DEFAULT_INTENT_GATE.minDecelerationSpeed,
-  nearTargetDistance:
-    config?.nearTargetDistance ?? DEFAULT_INTENT_GATE.nearTargetDistance,
-});
+): Required<IntentGateConfig> =>
+  Object.fromEntries(
+    CONFIG_KEYS.map((key) => [key, config?.[key] ?? DEFAULT_INTENT_GATE[key]]),
+  ) as Required<IntentGateConfig>;
 
 export const evaluateIntentGate = (
   recentEvents: RawEvent[],
@@ -76,32 +86,12 @@ export const evaluateIntentGate = (
   config: Required<IntentGateConfig>,
 ): IntentGateResult => {
   if (!targetLayout) {
-    return {
-      allowed: false,
-      score: 0,
-      alignment: 0,
-      closing: 0,
-      commitment: 0,
-      currentSpeed: 0,
-      speedTrend: 0,
-      sampleSize: 0,
-      reason: 'target-layout-missing',
-    };
+    return reject('target-layout-missing');
   }
 
   const moveEvents = recentEvents.filter((event) => event.type === 'move').slice(-5);
   if (moveEvents.length < config.minMoveEvents) {
-    return {
-      allowed: false,
-      score: 0,
-      alignment: 0,
-      closing: 0,
-      commitment: 0,
-      currentSpeed: 0,
-      speedTrend: 0,
-      sampleSize: moveEvents.length,
-      reason: 'too-few-events',
-    };
+    return reject('too-few-events', moveEvents.length);
   }
 
   const segments = moveEvents.slice(1).map((event, index) => {
@@ -118,17 +108,7 @@ export const evaluateIntentGate = (
 
   const lastSegment = segments[segments.length - 1];
   if (!lastSegment) {
-    return {
-      allowed: false,
-      score: 0,
-      alignment: 0,
-      closing: 0,
-      commitment: 0,
-      currentSpeed: 0,
-      speedTrend: 0,
-      sampleSize: moveEvents.length,
-      reason: 'no-segments',
-    };
+    return reject('no-segments', moveEvents.length);
   }
 
   const lastEvent = moveEvents[moveEvents.length - 1];
@@ -139,17 +119,7 @@ export const evaluateIntentGate = (
   const movementLength = Math.hypot(lastSegment.dx, lastSegment.dy);
 
   if (movementLength <= 1e-6 || targetVectorLength <= 1e-6) {
-    return {
-      allowed: false,
-      score: 0,
-      alignment: 0,
-      closing: 0,
-      commitment: 0,
-      currentSpeed: lastSegment.speed,
-      speedTrend: 0,
-      sampleSize: moveEvents.length,
-      reason: 'insufficient-motion',
-    };
+    return reject('insufficient-motion', moveEvents.length, lastSegment.speed);
   }
 
   const alignment = Math.max(
@@ -162,7 +132,8 @@ export const evaluateIntentGate = (
   const closing =
     startDistance > 1e-6 ? clamp((startDistance - endDistance) / startDistance) : 0;
   const currentSpeed = lastSegment.speed;
-  const previousSpeed = average(segments.slice(0, -1).map((segment) => segment.speed)) || currentSpeed;
+  const previousSpeed =
+    average(segments.slice(0, -1).map((segment) => segment.speed)) || currentSpeed;
   const speedTrend = currentSpeed - previousSpeed;
   const accelerationCommitment = clamp(speedTrend / 0.35);
   const decelerationCommitment =

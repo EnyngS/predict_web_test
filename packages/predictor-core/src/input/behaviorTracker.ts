@@ -10,6 +10,8 @@ type BehaviorTrackerOptions = {
   maxBufferSize?: number;
 };
 
+const clamp01 = (value: number) => Math.min(Math.max(value, 0), 1);
+
 export class BehaviorTracker {
   private readonly eventBuffer: EventBuffer;
   private stopTracking?: () => void;
@@ -98,14 +100,12 @@ export class BehaviorTracker {
     const { width, height } = this.options.eventSource.getViewportSize();
     const safeWidth = width || 1;
     const safeHeight = height || 1;
-    const x = Math.min(Math.max(event.clientX / safeWidth, 0), 1);
-    const y = Math.min(Math.max(event.clientY / safeHeight, 0), 1);
 
     this.eventBuffer.push({
       t: timestamp,
       type,
-      x,
-      y,
+      x: clamp01(event.clientX / safeWidth),
+      y: clamp01(event.clientY / safeHeight),
       clientX: event.clientX,
       clientY: event.clientY,
     });

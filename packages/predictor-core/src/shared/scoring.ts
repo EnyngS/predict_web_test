@@ -35,10 +35,7 @@ export const normalizeScores = (
 export const hasPositiveScores = (
   candidateIds: string[],
   scores: ScoreRecord | null,
-) => {
-  if (!scores) return false;
-  return candidateIds.some((id) => sanitizeScore(scores[id] ?? 0) > 0);
-};
+) => Boolean(scores && candidateIds.some((id) => sanitizeScore(scores[id] ?? 0) > 0));
 
 export const rankCandidates = (
   candidateIds: string[],

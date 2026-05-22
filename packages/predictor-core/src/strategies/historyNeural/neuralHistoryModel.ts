@@ -9,9 +9,9 @@ import type { KeyValueStorage } from '../../storage';
 import type {
   NeuralHistoryModelConfig,
   NeuralHistoryScoreResult,
-  PersistedTinySasRecHistoryState,
+  PersistedNeuralHistoryState,
   SerializedModelWeight,
-  TinySasRecHistoryModelOptions,
+  NeuralHistoryModelOptions,
 } from './types';
 
 const DEFAULT_CONFIG: NeuralHistoryModelConfig = {
@@ -31,8 +31,20 @@ const REPLAY_BATCH_SIZE = 6;
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
 
+const intOption = (value: number | undefined, fallback: number, min: number) =>
+  Math.max(min, Math.floor(value ?? fallback));
+
 const uniqueIds = (values: string[]) =>
   Array.from(new Set(values.filter(Boolean)));
+
+const zeroScores = (ids: string[]) =>
+  Object.fromEntries(ids.map((id) => [id, 0])) as Record<string, number>;
+
+const confidenceFromTop = (top1 = 0, top2 = 0) =>
+  top1 > 0 ? clamp(0.6 * top1 + 0.4 * clamp(top1 - top2)) : null;
+
+const oneHot = (targetIndex: number, size: number) =>
+  Array.from({ length: size }, (_, index) => (index === targetIndex ? 1 : 0));
 
 type ReplayExample = {
   historySequence: number[];
@@ -40,40 +52,28 @@ type ReplayExample = {
 };
 
 const resolveConfig = (
-  options?: TinySasRecHistoryModelOptions,
+  options?: NeuralHistoryModelOptions,
 ): NeuralHistoryModelConfig => ({
-  maxSequenceLength: Math.max(
+  maxSequenceLength: intOption(options?.maxSequenceLength, DEFAULT_CONFIG.maxSequenceLength, 1),
+  embeddingDim: intOption(options?.embeddingDim, DEFAULT_CONFIG.embeddingDim, 8),
+  gruUnits: intOption(options?.gruUnits, DEFAULT_CONFIG.gruUnits, 8),
+  learningRate: Math.max(0.0005, options?.learningRate ?? DEFAULT_CONFIG.learningRate),
+  trainingStepsPerClick: intOption(
+    options?.trainingStepsPerClick,
+    DEFAULT_CONFIG.trainingStepsPerClick,
     1,
-    Math.floor(options?.maxSequenceLength ?? DEFAULT_CONFIG.maxSequenceLength),
   ),
-  embeddingDim: Math.max(
-    8,
-    Math.floor(options?.embeddingDim ?? DEFAULT_CONFIG.embeddingDim),
-  ),
-  gruUnits: Math.max(8, Math.floor(options?.gruUnits ?? DEFAULT_CONFIG.gruUnits)),
-  learningRate: Math.max(
-    0.0005,
-    options?.learningRate ?? DEFAULT_CONFIG.learningRate,
-  ),
-  trainingStepsPerClick: Math.max(
+  warmupMinObservations: intOption(
+    options?.warmupMinObservations,
+    DEFAULT_CONFIG.warmupMinObservations,
     1,
-    Math.floor(options?.trainingStepsPerClick ?? DEFAULT_CONFIG.trainingStepsPerClick),
-  ),
-  warmupMinObservations: Math.max(
-    1,
-    Math.floor(
-      options?.warmupMinObservations ?? DEFAULT_CONFIG.warmupMinObservations,
-    ),
   ),
   hybridHistoryWeightMax: clamp(
     options?.hybridHistoryWeightMax ?? DEFAULT_CONFIG.hybridHistoryWeightMax,
     0,
     1,
   ),
-  maxTargetCount: Math.max(
-    8,
-    Math.floor(options?.maxTargetCount ?? DEFAULT_CONFIG.maxTargetCount),
-  ),
+  maxTargetCount: intOption(options?.maxTargetCount, DEFAULT_CONFIG.maxTargetCount, 8),
 });
 
 const createModel = (config: NeuralHistoryModelConfig): tf.LayersModel => {
@@ -138,7 +138,7 @@ const restoreWeights = (
   }
 };
 
-export class TinySasRecHistoryModel {
+export class NeuralHistoryModel {
   private readonly storageKey: string;
   private readonly storage?: KeyValueStorage;
   private readonly config: NeuralHistoryModelConfig;
@@ -154,8 +154,8 @@ export class TinySasRecHistoryModel {
 
   constructor(
     storageKey: string,
-    pageKeyOrOptions?: string | TinySasRecHistoryModelOptions,
-    maybeOptions?: TinySasRecHistoryModelOptions,
+    pageKeyOrOptions?: string | NeuralHistoryModelOptions,
+    maybeOptions?: NeuralHistoryModelOptions,
   ) {
     const options =
       typeof pageKeyOrOptions === 'string' || pageKeyOrOptions === undefined
@@ -179,17 +179,10 @@ export class TinySasRecHistoryModel {
       const raw = await this.storage.getItem(this.storageKey);
       if (!raw) return;
 
-      const state = JSON.parse(raw) as Partial<PersistedTinySasRecHistoryState>;
+      const state = JSON.parse(raw) as Partial<PersistedNeuralHistoryState>;
       if (state.version !== 2) return;
 
-      this.recentTargets = Array.isArray(state.recentTargets)
-        ? state.recentTargets.slice(-this.config.maxSequenceLength)
-        : [];
-      this.targetIds = Array.isArray(state.targetIds) ? state.targetIds : [];
-      this.observationCount = Math.max(0, Math.floor(state.observationCount ?? 0));
-      this.trainedSteps = Math.max(0, Math.floor(state.trainedSteps ?? 0));
-      this.lastTargetId = typeof state.lastTargetId === 'string' ? state.lastTargetId : null;
-      this.modelWeights = Array.isArray(state.modelWeights) ? state.modelWeights : null;
+      this.applyState(state);
     } catch (error) {
       console.warn('Failed to load neural history model', error);
       this.resetMemory();
@@ -252,7 +245,7 @@ export class TinySasRecHistoryModel {
       scores,
       ranked,
       predictedTargetId: top?.id ?? null,
-      confidence: top1 > 0 ? clamp(0.6 * top1 + 0.4 * clamp(top1 - top2)) : null,
+      confidence: confidenceFromTop(top1, top2),
     };
   }
 
@@ -262,13 +255,9 @@ export class TinySasRecHistoryModel {
 
   scoreCandidates(candidateTargetIds: string[]): NeuralHistoryScoreResult {
     const candidateIds = uniqueIds(candidateTargetIds);
-    const emptyScores = Object.fromEntries(candidateIds.map((id) => [id, 0])) as Record<
-      string,
-      number
-    >;
 
     if (!candidateIds.length || !this.recentTargets.length || this.trainedSteps <= 0) {
-      return this.createResult(candidateIds, emptyScores);
+      return this.createResult(candidateIds, zeroScores(candidateIds));
     }
 
     const knownScores = this.predictKnownScores(this.recentTargets);
@@ -306,7 +295,7 @@ export class TinySasRecHistoryModel {
     return { ...this.config };
   }
 
-  serialize(): PersistedTinySasRecHistoryState {
+  serialize(): PersistedNeuralHistoryState {
     if (this.model) {
       this.modelWeights = serializeWeights(this.model);
     }
@@ -322,24 +311,15 @@ export class TinySasRecHistoryModel {
     };
   }
 
-  hydrate(state: PersistedTinySasRecHistoryState): void {
+  hydrate(state: PersistedNeuralHistoryState): void {
     this.resetMemory();
     if (state.version !== 2) return;
 
-    this.recentTargets = Array.isArray(state.recentTargets)
-      ? state.recentTargets.slice(-this.config.maxSequenceLength)
-      : [];
-    this.targetIds = Array.isArray(state.targetIds) ? state.targetIds : [];
-    this.observationCount = Math.max(0, Math.floor(state.observationCount ?? 0));
-    this.trainedSteps = Math.max(0, Math.floor(state.trainedSteps ?? 0));
-    this.lastTargetId = typeof state.lastTargetId === 'string' ? state.lastTargetId : null;
-    this.modelWeights = Array.isArray(state.modelWeights) ? state.modelWeights : null;
+    this.applyState(state);
   }
 
   destroy(): void {
-    if (!this.model) return;
-    this.model.dispose();
-    this.model = null;
+    this.disposeModel();
   }
 
   private async trainOnSequence(historyBeforeClick: string[], targetIndex: number) {
@@ -354,12 +334,7 @@ export class TinySasRecHistoryModel {
       'int32',
     );
     const labelTensor = tf.tensor2d(
-      batch.map((item) =>
-        Array.from(
-          { length: this.config.maxTargetCount + 1 },
-          (_, index) => (index === item.targetIndex ? 1 : 0),
-        ),
-      ),
+      batch.map((item) => oneHot(item.targetIndex, this.config.maxTargetCount + 1)),
       [batch.length, this.config.maxTargetCount + 1],
     );
     const model = this.ensureModel();
@@ -381,29 +356,28 @@ export class TinySasRecHistoryModel {
     candidateIds: string[],
     scores: Record<string, number>,
   ): NeuralHistoryScoreResult {
-    const ranked = hasPositiveScores(candidateIds, scores)
+    const hasScores = hasPositiveScores(candidateIds, scores);
+    const ranked = hasScores
       ? rankCandidates(candidateIds, scores)
       : candidateIds.map((id) => ({ id, score: scores[id] ?? 0 }));
     const top = ranked.slice(0, 3).map((item) => ({ id: item.id, s: item.score }));
-    const top1 = ranked[0]?.score ?? 0;
-    const top2 = ranked[1]?.score ?? 0;
-    const confidence = hasPositiveScores(candidateIds, scores)
-      ? clamp(0.6 * top1 + 0.4 * clamp(top1 - top2))
-      : null;
+    const warmupWeight = this.computeWarmupWeight();
 
     return {
       model: 'neural',
       scores,
-      predictedTargetId: hasPositiveScores(candidateIds, scores) ? ranked[0]?.id ?? null : null,
-      confidence,
+      predictedTargetId: hasScores ? ranked[0]?.id ?? null : null,
+      confidence: hasScores
+        ? confidenceFromTop(ranked[0]?.score, ranked[1]?.score)
+        : null,
       support: this.observationCount,
       observationCount: this.observationCount,
-      warmupWeight: this.computeWarmupWeight(),
+      warmupWeight,
       debug: {
         recentContext: [...this.recentTargets],
         observationCount: this.observationCount,
         trainedSteps: this.trainedSteps,
-        warmupWeight: this.computeWarmupWeight(),
+        warmupWeight,
         sequenceLengthUsed: this.recentTargets.length,
         vocabSize: this.targetIds.length,
         averageLoss: null,
@@ -507,6 +481,21 @@ export class TinySasRecHistoryModel {
     this.lastTargetId = null;
     this.modelWeights = null;
     this.replayBuffer = [];
+    this.disposeModel();
+  }
+
+  private applyState(state: Partial<PersistedNeuralHistoryState>) {
+    this.recentTargets = Array.isArray(state.recentTargets)
+      ? state.recentTargets.slice(-this.config.maxSequenceLength)
+      : [];
+    this.targetIds = Array.isArray(state.targetIds) ? state.targetIds : [];
+    this.observationCount = Math.max(0, Math.floor(state.observationCount ?? 0));
+    this.trainedSteps = Math.max(0, Math.floor(state.trainedSteps ?? 0));
+    this.lastTargetId = typeof state.lastTargetId === 'string' ? state.lastTargetId : null;
+    this.modelWeights = Array.isArray(state.modelWeights) ? state.modelWeights : null;
+  }
+
+  private disposeModel() {
     if (this.model) {
       this.model.dispose();
       this.model = null;

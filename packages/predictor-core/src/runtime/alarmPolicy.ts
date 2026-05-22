@@ -60,70 +60,46 @@ export type AlarmClickResult = {
   stats: AlarmStats;
 };
 
+const createStats = (): AlarmStats => ({
+  fired: 0,
+  resolvedTP: 0,
+  resolvedFPClick: 0,
+  resolvedFPExpired: 0,
+});
+
 export class AlarmPolicy {
   private status: AlarmStatus = 'idle';
   private alarm: AlarmInstance | null = null;
   private lastReason: AlarmReason = 'idle';
-  private stats: AlarmStats = {
-    fired: 0,
-    resolvedTP: 0,
-    resolvedFPClick: 0,
-    resolvedFPExpired: 0,
-  };
+  private stats = createStats();
 
   reset() {
     this.status = 'idle';
     this.alarm = null;
     this.lastReason = 'idle';
-    this.stats = {
-      fired: 0,
-      resolvedTP: 0,
-      resolvedFPClick: 0,
-      resolvedFPExpired: 0,
-    };
+    this.stats = createStats();
   }
 
   updateTick(prediction: AlarmTick): AlarmTickResult {
     const targetId = prediction.targetId;
     const confidence = prediction.confidence ?? 0;
-    let firedAlarm: AlarmInstance | undefined;
-    let expiredAlarm: AlarmInstance | undefined;
 
     if (!targetId) {
-      if (this.alarm) {
-        expiredAlarm = this.alarm;
-        this.stats.resolvedFPExpired += 1;
-      }
+      const expiredAlarm = this.expireAlarm();
       this.status = 'idle';
       this.alarm = null;
       this.lastReason = expiredAlarm ? 'expired' : 'no-target';
-      return {
-        firedAlarm,
-        expiredAlarm,
-        reason: this.lastReason,
-        state: this.getState(),
-        stats: { ...this.stats },
-      };
+      return this.buildTickResult(undefined, expiredAlarm);
     }
 
     if (this.alarm && this.alarm.targetId === targetId) {
       this.alarm = { ...this.alarm, confidence };
       this.status = 'armed';
       this.lastReason = 'armed';
-      return {
-        firedAlarm,
-        expiredAlarm,
-        reason: this.lastReason,
-        state: this.getState(),
-        stats: { ...this.stats },
-      };
+      return this.buildTickResult();
     }
 
-    if (this.alarm) {
-      expiredAlarm = this.alarm;
-      this.stats.resolvedFPExpired += 1;
-    }
-
+    const expiredAlarm = this.expireAlarm();
     const alarm: AlarmInstance = {
       targetId,
       firedAt: prediction.t,
@@ -133,32 +109,25 @@ export class AlarmPolicy {
     this.status = 'armed';
     this.stats.fired += 1;
     this.lastReason = 'fired';
-    firedAlarm = alarm;
 
-    return {
-      firedAlarm,
-      expiredAlarm,
-      reason: this.lastReason,
-      state: this.getState(),
-      stats: { ...this.stats },
-    };
+    return this.buildTickResult(alarm, expiredAlarm);
   }
 
   onClick(clickedTargetId: string, tClick: number): AlarmClickResult {
     const outcomes: AlarmClickOutcome[] = [];
+    const alarm = this.alarm;
 
-    if (this.alarm) {
-      if (clickedTargetId === this.alarm.targetId) {
-        const leadTimeMs = tClick - this.alarm.firedAt;
-        outcomes.push({ type: 'TP', alarm: this.alarm, tClick, leadTimeMs });
+    if (alarm) {
+      if (clickedTargetId === alarm.targetId) {
+        outcomes.push({
+          type: 'TP',
+          alarm,
+          tClick,
+          leadTimeMs: tClick - alarm.firedAt,
+        });
         this.stats.resolvedTP += 1;
       } else {
-        outcomes.push({
-          type: 'FP',
-          alarm: this.alarm,
-          tClick,
-          reason: 'wrong-target',
-        });
+        outcomes.push({ type: 'FP', alarm, tClick, reason: 'wrong-target' });
         this.stats.resolvedFPClick += 1;
         outcomes.push({ type: 'FN', tClick });
       }
@@ -181,12 +150,11 @@ export class AlarmPolicy {
     if (!this.alarm || !forceExpire) {
       return null;
     }
-    const expired = this.alarm;
+    const expired = this.expireAlarm();
     this.alarm = null;
     this.status = 'idle';
-    this.stats.resolvedFPExpired += 1;
     this.lastReason = 'expired';
-    return expired;
+    return expired ?? null;
   }
 
   getState(_now: number = Date.now()): AlarmStateSnapshot {
@@ -200,5 +168,25 @@ export class AlarmPolicy {
 
   getStats(): AlarmStats {
     return { ...this.stats };
+  }
+
+  private buildTickResult(
+    firedAlarm?: AlarmInstance,
+    expiredAlarm?: AlarmInstance,
+  ): AlarmTickResult {
+    return {
+      firedAlarm,
+      expiredAlarm,
+      reason: this.lastReason,
+      state: this.getState(),
+      stats: this.getStats(),
+    };
+  }
+
+  private expireAlarm() {
+    if (!this.alarm) return undefined;
+
+    this.stats.resolvedFPExpired += 1;
+    return this.alarm;
   }
 }

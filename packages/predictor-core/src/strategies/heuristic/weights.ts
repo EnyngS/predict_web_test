@@ -1,7 +1,6 @@
 import type { HeuristicScoringWeights } from '../../types';
 
-export type ResolvedHeuristicScoringWeights =
-  Required<HeuristicScoringWeights>;
+export type ResolvedHeuristicScoringWeights = Required<HeuristicScoringWeights>;
 
 const WEIGHT_KEYS = [
   'proximity',
@@ -19,40 +18,30 @@ export const DEFAULT_HEURISTIC_SCORING_WEIGHTS: ResolvedHeuristicScoringWeights 
   hover: 0.05,
 };
 
+type WeightKey = keyof ResolvedHeuristicScoringWeights;
+
+const mapWeights = (
+  getValue: (key: WeightKey) => number,
+): ResolvedHeuristicScoringWeights =>
+  Object.fromEntries(WEIGHT_KEYS.map((key) => [key, getValue(key)])) as ResolvedHeuristicScoringWeights;
+
 const readWeight = (
   weights: HeuristicScoringWeights | undefined,
-  key: keyof ResolvedHeuristicScoringWeights,
+  key: WeightKey,
 ) => {
   const value = weights?.[key];
-  return Number.isFinite(value) && Number(value) >= 0
-    ? Number(value)
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
     : DEFAULT_HEURISTIC_SCORING_WEIGHTS[key];
 };
-
-const scaleWeights = (
-  weights: ResolvedHeuristicScoringWeights,
-  total: number,
-): ResolvedHeuristicScoringWeights => ({
-  proximity: weights.proximity / total,
-  direction: weights.direction / total,
-  approach: weights.approach / total,
-  lookahead: weights.lookahead / total,
-  hover: weights.hover / total,
-});
 
 export const resolveHeuristicWeights = (
   weights?: HeuristicScoringWeights,
 ): ResolvedHeuristicScoringWeights => {
-  const resolved = WEIGHT_KEYS.reduce(
-    (next, key) => ({
-      ...next,
-      [key]: readWeight(weights, key),
-    }),
-    {} as ResolvedHeuristicScoringWeights,
-  );
+  const resolved = mapWeights((key) => readWeight(weights, key));
   const total = WEIGHT_KEYS.reduce((sum, key) => sum + resolved[key], 0);
 
   return total > 0
-    ? scaleWeights(resolved, total)
+    ? mapWeights((key) => resolved[key] / total)
     : DEFAULT_HEURISTIC_SCORING_WEIGHTS;
 };

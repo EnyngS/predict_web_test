@@ -28,13 +28,13 @@ The code is now grouped by the real runtime flow:
 
 ```ts
 import {
-  TinySasRecHistoryModel,
+  NeuralHistoryModel,
   buildFeaturePack,
   runPredictionPipeline,
 } from '@diplom/predictor-core';
 
 const featurePack = buildFeaturePack(events, layouts, 6);
-const historyNeural = new TinySasRecHistoryModel('predictor-history-neural');
+const historyNeural = new NeuralHistoryModel('predictor-history-neural');
 
 const prediction = runPredictionPipeline({
   strategy: 'hybrid-neural',
@@ -54,7 +54,7 @@ const prediction = runPredictionPipeline({
 - `buildCandidateList(...)`
 - `runPredictionPipeline(...)`
 - `PredictorController`
-- `TinySasRecHistoryModel`
+- `NeuralHistoryModel`
 - `evaluateIntentGate(...)`
 - `AlarmPolicy`
 - `computeClickMetrics(...)`
