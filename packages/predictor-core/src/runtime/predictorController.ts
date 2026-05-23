@@ -405,6 +405,33 @@ export class PredictorController<ActionId extends string = string> {
     });
   };
 
+  warmupHistory = (targetIds: ActionId[]): Promise<void> => {
+    if (!this.historyTrainingEnabled || !targetIds.length) {
+      return this.historyTrainingPromise;
+    }
+
+    this.historyTrainingPromise = this.historyTrainingPromise
+      .then(async () => {
+        for (const targetId of targetIds) {
+          await this.historyNeural.recordClick(targetId);
+        }
+
+        this.scheduleHistorySave();
+        const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
+        this.emitPrediction(nextPrediction);
+        this.setState({
+          historyLastTargetId: this.historyNeural.getLastTargetId(),
+          historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
+          prediction: nextPrediction,
+        });
+      })
+      .catch((error) => {
+        console.warn('Failed to warm up neural history model', error);
+      });
+
+    return this.historyTrainingPromise;
+  };
+
   recordAction = (targetId: ActionId): PredictorActionResult => {
     const clickTime = Date.now();
     const trackerTime = this.eventSource.now();

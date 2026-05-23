@@ -12,8 +12,10 @@ import {
 } from '../../../features/predictor-runtime/model/context';
 
 type CrmScenarioContextValue = {
+  currentScenarioTitle: string | null;
   currentTaskText: string;
   progressLabel: string;
+  scenarioProgressLabel: string | null;
   isFinished: boolean;
   isRunning: boolean;
 };
@@ -42,8 +44,10 @@ export const CrmScenarioProvider = ({ children }: PropsWithChildren) => {
   const value = useMemo<CrmScenarioContextValue>(() => {
     if (experiment.status === 'idle') {
       return {
+        currentScenarioTitle: null,
         currentTaskText: 'Начните эксперимент на странице диагностики.',
         progressLabel: 'не запущен',
+        scenarioProgressLabel: null,
         isFinished: false,
         isRunning: false,
       };
@@ -51,16 +55,22 @@ export const CrmScenarioProvider = ({ children }: PropsWithChildren) => {
 
     if (experiment.status === 'finished') {
       return {
+        currentScenarioTitle: null,
         currentTaskText: 'Эксперимент завершён.',
         progressLabel: `${experiment.completedSteps} из ${experiment.totalSteps}`,
+        scenarioProgressLabel: null,
         isFinished: true,
         isRunning: false,
       };
     }
 
     return {
+      currentScenarioTitle: experiment.currentStep?.scenarioTitle ?? null,
       currentTaskText: experiment.currentStep?.text ?? 'Эксперимент завершён.',
       progressLabel: `${experiment.completedSteps + 1} из ${experiment.totalSteps}`,
+      scenarioProgressLabel: experiment.currentStep
+        ? `${experiment.currentStep.scenarioStepIndex} из ${experiment.currentStep.scenarioStepCount}`
+        : null,
       isFinished: false,
       isRunning: true,
     };

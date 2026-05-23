@@ -6,6 +6,7 @@ import {
   Card,
   Group,
   Modal,
+  NumberInput,
   Stack,
   Switch,
   Table,
@@ -13,6 +14,7 @@ import {
 } from '@mantine/core';
 import {
   IconChartLine,
+  IconBolt,
   IconDownload,
   IconPlayerPlay,
   IconTargetArrow,
@@ -89,10 +91,10 @@ const formatClock = (value: number | null) =>
   value === null
     ? 'н/д'
     : new Intl.DateTimeFormat('ru-RU', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }).format(value);
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(value);
 
 const formatMs = (value: number | null) =>
   value === null ? 'н/д' : `${Math.round(value)} мс`;
@@ -273,15 +275,15 @@ const LearningChart = ({
   });
   const secondaryChartPoints = secondaryPoints
     ? pointsToPolyline({
-        points: secondaryPoints,
-        minX,
-        maxX,
-        minY,
-        maxY,
-        width,
-        height,
-        padding,
-      })
+      points: secondaryPoints,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width,
+      height,
+      padding,
+    })
     : '';
 
   return (
@@ -414,291 +416,340 @@ const PredictorRuntimePanel = () => {
     downloadCsv(filename, csv);
   };
 
+  const handleWarmupRepeatsChange = (value: string | number) => {
+    runtime.setWarmupRepeats(
+      typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(0, Math.floor(value))
+        : 0,
+    );
+  };
+
+  const handleResetHistory = async () => {
+    await predictor.resetHistory();
+  };
+
+  const handleWarmupHistory = async () => {
+    await runtime.warmupHistory();
+  };
+
   return (
     <>
-    <Card withBorder shadow="sm" radius="md">
-      <Stack gap="md">
-        <Group justify="space-between" align="center">
-          <Stack gap={2}>
-            <Text fw={700}>Настройки и метрики предиктора</Text>
-            <Text size="sm" c="dimmed">
-              Здесь видны прогнозы, ранние prefetch-запросы, фактические клики и
-              экономия ожидания в CRM-сценарии.
-            </Text>
-          </Stack>
-          <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
-            {formatSessionStatus(runtime.sessionStatus)}
-          </Badge>
-        </Group>
-
-        <Group gap="xs">
-          {strategyButtons.map((button) => (
-            <Button
-              key={button.value}
-              size="xs"
-              variant={predictor.strategy === button.value ? 'filled' : 'light'}
-              onClick={() => predictor.setStrategy(button.value)}
-            >
-              {button.label}
-            </Button>
-          ))}
-          <Button
-            size="xs"
-            leftSection={<IconPlayerPlay size={16} />}
-            onClick={handleStartExperiment}
-            disabled={runtime.experiment.status === 'running'}
-          >
-            Начать эксперимент
-          </Button>
-        </Group>
-
-        <Card withBorder padding="sm" radius="md">
-          <Stack gap="sm">
-            <Group justify="space-between" align="center">
-              <Text fw={700}>Результаты эксперимента</Text>
-              <Button
-                size="xs"
-                variant="light"
-                leftSection={<IconDownload size={16} />}
-                onClick={handleDownloadCsv}
-                disabled={!runtime.experimentResults.length}
-              >
-                Выгрузить CSV
-              </Button>
-            </Group>
-
-            <Table.ScrollContainer minWidth={1600}>
-              <Table striped highlightOnHover withTableBorder withColumnBorders>
-                <Table.Thead>
-                  <Table.Tr>
-                    {csvColumns.map((column) => (
-                      <Table.Th key={column}>
-                        <Text size="xs">
-                          {columnLabels[column]}
-                        </Text>
-                      </Table.Th>
-                    ))}
-                    <Table.Th>
-                      <Text size="xs">Обучение</Text>
-                    </Table.Th>
-                    <Table.Th />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {runtime.experimentResults.map((result) => (
-                    <Table.Tr key={result.id}>
-                      {csvColumns.map((column) => (
-                        <Table.Td key={column}>
-                          {formatTableValue(column, result[column])}
-                        </Table.Td>
-                      ))}
-                      <Table.Td>
-                        <ActionIcon
-                          variant="subtle"
-                          aria-label="Графики обучения"
-                          onClick={() => setLearningResult(result)}
-                        >
-                          <IconChartLine size={16} />
-                        </ActionIcon>
-                      </Table.Td>
-                      <Table.Td>
-                        <ActionIcon
-                          variant="subtle"
-                          color="red"
-                          aria-label="Удалить результат"
-                          onClick={() => runtime.deleteExperimentResult(result.id)}
-                        >
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-            {!runtime.experimentResults.length ? (
-              <Text size="sm" c="dimmed">
-                Завершите эксперимент, чтобы добавить строку с результатами.
-              </Text>
-            ) : null}
-          </Stack>
-        </Card>
-
-        <Group gap="xs" align="center">
-          <Button
-            variant="light"
-            leftSection={<IconTargetArrow size={16} />}
-            onClick={handleOpenTargets}
-          >
-            К целям
-          </Button>
-          <Button
-            variant="light"
-            onClick={runtime.finishSession}
-            disabled={runtime.sessionStatus !== 'running'}
-          >
-            Завершить сессию
-          </Button>
-          <Button variant="default" onClick={runtime.resetSession}>
-            Сбросить сессию
-          </Button>
-          <Switch
-            checked={runtime.historyTrainingEnabled}
-            label="Обучение модели"
-            onChange={(event) =>
-              runtime.setHistoryTrainingEnabled(event.currentTarget.checked)
-            }
-          />
-          <Button size="xs" variant="default" onClick={() => void predictor.resetHistory()}>
-            Очистить историю
-          </Button>
-        </Group>
-
-        <Card withBorder padding="sm" radius="md">
+      <Card withBorder shadow="sm" radius="md">
+        <Stack gap="md">
           <Group justify="space-between" align="center">
             <Stack gap={2}>
-              <Text fw={600} size="sm">
-                Kinematic early-signal filter
-              </Text>
-              <Text size="xs" c="dimmed">
-                Если включить фильтр, prefetch требует более уверенного движения
-                мыши к цели.
+              <Text fw={700}>Настройки и метрики предиктора</Text>
+              <Text size="sm" c="dimmed">
+                Здесь видны прогнозы, ранние prefetch-запросы, фактические клики и
+                экономия ожидания в CRM-сценарии.
               </Text>
             </Stack>
+            <Badge color={predictor.running ? 'green' : 'gray'} variant="light">
+              {formatSessionStatus(runtime.sessionStatus)}
+            </Badge>
+          </Group>
+
+          <Group gap="xs">
+            {strategyButtons.map((button) => (
+              <Button
+                key={button.value}
+                size="xs"
+                variant={predictor.strategy === button.value ? 'filled' : 'light'}
+                onClick={() => predictor.setStrategy(button.value)}
+              >
+                {button.label}
+              </Button>
+            ))}
+            <Button
+              size="xs"
+              leftSection={<IconPlayerPlay size={16} />}
+              onClick={handleStartExperiment}
+              disabled={
+                runtime.experiment.status === 'running' ||
+                runtime.historyWarmupStatus === 'running'
+              }
+            >
+              Начать эксперимент
+            </Button>
+          </Group>
+
+          <Card withBorder padding="sm" radius="md">
+            <Stack gap="sm">
+              <Group justify="space-between" align="center">
+                <Text fw={700}>Результаты эксперимента</Text>
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<IconDownload size={16} />}
+                  onClick={handleDownloadCsv}
+                  disabled={!runtime.experimentResults.length}
+                >
+                  Выгрузить CSV
+                </Button>
+              </Group>
+
+              <Table.ScrollContainer minWidth={1600}>
+                <Table striped highlightOnHover withTableBorder withColumnBorders>
+                  <Table.Thead>
+                    <Table.Tr>
+                      {csvColumns.map((column) => (
+                        <Table.Th key={column}>
+                          <Text size="xs">
+                            {columnLabels[column]}
+                          </Text>
+                        </Table.Th>
+                      ))}
+                      <Table.Th>
+                        <Text size="xs">Обучение</Text>
+                      </Table.Th>
+                      <Table.Th />
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {runtime.experimentResults.map((result) => (
+                      <Table.Tr key={result.id}>
+                        {csvColumns.map((column) => (
+                          <Table.Td key={column}>
+                            {formatTableValue(column, result[column])}
+                          </Table.Td>
+                        ))}
+                        <Table.Td>
+                          <ActionIcon
+                            variant="subtle"
+                            aria-label="Графики обучения"
+                            onClick={() => setLearningResult(result)}
+                          >
+                            <IconChartLine size={16} />
+                          </ActionIcon>
+                        </Table.Td>
+                        <Table.Td>
+                          <ActionIcon
+                            variant="subtle"
+                            color="red"
+                            aria-label="Удалить результат"
+                            onClick={() => runtime.deleteExperimentResult(result.id)}
+                          >
+                            <IconTrash size={16} />
+                          </ActionIcon>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+              {!runtime.experimentResults.length ? (
+                <Text size="sm" c="dimmed">
+                  Завершите эксперимент, чтобы добавить строку с результатами.
+                </Text>
+              ) : null}
+            </Stack>
+          </Card>
+
+          <Group gap="xs" align="center">
+            <Button
+              variant="light"
+              leftSection={<IconTargetArrow size={16} />}
+              onClick={handleOpenTargets}
+            >
+              К целям
+            </Button>
+            <Button
+              variant="light"
+              onClick={runtime.finishSession}
+              disabled={runtime.sessionStatus !== 'running'}
+            >
+              Завершить сессию
+            </Button>
+            <Button variant="default" onClick={runtime.resetSession}>
+              Сбросить сессию
+            </Button>
             <Switch
-              checked={runtime.earlySignalKinematicFilterEnabled}
-              disabled={runtime.sessionStatus === 'running'}
-              label={runtime.earlySignalKinematicFilterEnabled ? 'on' : 'off'}
+              checked={runtime.historyTrainingEnabled}
+              label="Обучение модели"
               onChange={(event) =>
-                runtime.setEarlySignalKinematicFilterEnabled(event.currentTarget.checked)
+                runtime.setHistoryTrainingEnabled(event.currentTarget.checked)
               }
             />
+            <Button
+              size="xs"
+              variant="default"
+              disabled={runtime.historyWarmupStatus === 'running'}
+              onClick={() => void handleResetHistory()}
+            >
+              Очистить историю
+            </Button>
+            <NumberInput
+              value={runtime.warmupRepeats}
+              onChange={handleWarmupRepeatsChange}
+              min={0}
+              max={20}
+              step={1}
+              allowDecimal={false}
+              size="xs"
+              w={120}
+            // label="Повторы"
+            />
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconBolt size={16} />}
+              loading={runtime.historyWarmupStatus === 'running'}
+              disabled={
+                runtime.sessionStatus === 'running' ||
+                !runtime.historyTrainingEnabled ||
+                runtime.warmupRepeats <= 0
+              }
+              onClick={() => void handleWarmupHistory()}
+            >
+              Прогреть историю
+            </Button>
           </Group>
-        </Card>
 
-        <Card withBorder padding="sm" radius="md">
-          <Stack gap={4}>
-            <Text fw={600} size="sm">
-              Текущий прогноз
-            </Text>
-            <Text size="sm">
-              Итог: {prediction.predictedTargetId ?? 'нет'} (
-              {(prediction.confidence ?? 0).toFixed(2)}), источник{' '}
-              {formatSourceLabel(prediction.source)}.
-            </Text>
-            <Text size="sm">
-              Heuristic: {prediction.mouse.predictedTargetId ?? 'нет'} (
-              {(prediction.mouse.confidence ?? 0).toFixed(2)}). History{' '}
-              {history.model ?? 'нет'}: {history.predictedTargetId ?? 'нет'} (
-              {(history.confidence ?? 0).toFixed(2)}).
-            </Text>
-            <Text size="sm">
-              Веса: heuristic {prediction.blend.mouseWeight.toFixed(2)}, history{' '}
-              {prediction.blend.historyWeight.toFixed(2)}.
-            </Text>
-            <Text size="sm">Контекст истории: {formatContext(history.context)}</Text>
-          </Stack>
-        </Card>
+          <Card withBorder padding="sm" radius="md">
+            <Group justify="space-between" align="center">
+              <Stack gap={2}>
+                <Text fw={600} size="sm">
+                  Kinematic early-signal filter
+                </Text>
+                <Text size="xs" c="dimmed">
+                  Если включить фильтр, prefetch требует более уверенного движения
+                  мыши к цели.
+                </Text>
+              </Stack>
+              <Switch
+                checked={runtime.earlySignalKinematicFilterEnabled}
+                disabled={runtime.sessionStatus === 'running'}
+                label={runtime.earlySignalKinematicFilterEnabled ? 'on' : 'off'}
+                onChange={(event) =>
+                  runtime.setEarlySignalKinematicFilterEnabled(event.currentTarget.checked)
+                }
+              />
+            </Group>
+          </Card>
 
-        <Card withBorder padding="sm" radius="md">
-          <Stack gap="sm">
-            <Text fw={600} size="sm">
-              Последние фактические клики
-            </Text>
-            {runtime.recentClicks.length ? (
-              runtime.recentClicks
-                .slice()
-                .reverse()
-                .map((item, index) => (
-                  <Card key={`${item.t}-${item.actualTargetId}-${index}`} withBorder padding="sm" radius="md">
-                    <Stack gap={4}>
-                      <Group justify="space-between" align="center">
-                        <Group gap="xs">
-                          <Badge variant="light">{formatClock(item.t)}</Badge>
-                          <Badge color={item.isCorrect ? 'green' : 'red'} variant="light">
-                            {item.isCorrect ? 'попали' : 'мимо'}
-                          </Badge>
-                          <Badge color={item.usedPrefetch ? 'teal' : 'gray'} variant="light">
-                            {item.usedPrefetch ? 'prefetch помог' : 'без prefetch'}
-                          </Badge>
-                        </Group>
-                        <Badge variant="outline">{formatSourceLabel(item.source)}</Badge>
-                      </Group>
-                      <Text size="sm">
-                        Факт: {item.actualTargetId}. Прогноз: {item.predictedTargetId ?? 'нет'} (
-                        {(item.confidence ?? 0).toFixed(2)}).
-                      </Text>
-                      <Text size="sm">
-                        Загрузка: baseline {formatMs(item.baselineWaitMs)}, факт{' '}
-                        {formatMs(item.actualWaitMs)}, экономия {formatMs(item.savedWaitMs)}.
-                        Лишних prefetch перед кликом: {item.wastedPrefetches}.
-                      </Text>
-                      <Text size="sm" c="dimmed">
-                        Ресурс: {item.requestUrl} · {item.requestSummary}
-                      </Text>
-                    </Stack>
-                  </Card>
-                ))
-            ) : (
-              <Text size="sm" c="dimmed">
-                Пока нет кликов. Пройдите CRM-сценарий или нажмите цели на debug-странице.
+          <Card withBorder padding="sm" radius="md">
+            <Stack gap={4}>
+              <Text fw={600} size="sm">
+                Текущий прогноз
               </Text>
-            )}
-          </Stack>
-        </Card>
-      </Stack>
-    </Card>
+              <Text size="sm">
+                Итог: {prediction.predictedTargetId ?? 'нет'} (
+                {(prediction.confidence ?? 0).toFixed(2)}), источник{' '}
+                {formatSourceLabel(prediction.source)}.
+              </Text>
+              <Text size="sm">
+                Heuristic: {prediction.mouse.predictedTargetId ?? 'нет'} (
+                {(prediction.mouse.confidence ?? 0).toFixed(2)}). History{' '}
+                {history.model ?? 'нет'}: {history.predictedTargetId ?? 'нет'} (
+                {(history.confidence ?? 0).toFixed(2)}).
+              </Text>
+              <Text size="sm">
+                Веса: heuristic {prediction.blend.mouseWeight.toFixed(2)}, history{' '}
+                {prediction.blend.historyWeight.toFixed(2)}.
+              </Text>
+              <Text size="sm">Контекст истории: {formatContext(history.context)}</Text>
+            </Stack>
+          </Card>
 
-    <Modal
-      opened={Boolean(learningResult)}
-      onClose={() => setLearningResult(null)}
-      title="Графики обучения исторической модели"
-      size="xl"
-    >
-      {learningResult ? (
-        <Stack gap="sm">
-          <Text size="sm" c="dimmed">
-            Прогон: {formatTableValue('time', learningResult.time)} ·{' '}
-            {learningResult.strategy}
-          </Text>
-          <LearningChart
-            title="Loss исторической модели"
-            description="X: номер обучающего шага текущего эксперимента, Y: значение функции потерь."
-            points={learningResult.learning.lossRaw}
-            secondaryPoints={learningResult.learning.lossMovingAverage}
-            secondaryLabel="moving average по 5 точкам"
-            xLabel="обучающий шаг"
-          />
-          <LearningChart
-            title="Rolling Top-1 accuracy исторической ветви"
-            description="X: номер клика текущего эксперимента, Y: попадания history-модели в окне последних 10 кликов."
-            points={learningResult.learning.rollingHistoryTop1Accuracy}
-            yMode="percent"
-            yDomain={[0, 100]}
-          />
-          {learningResult.strategy === 'hybrid-neural' ? (
+          <Card withBorder padding="sm" radius="md">
+            <Stack gap="sm">
+              <Text fw={600} size="sm">
+                Последние фактические клики
+              </Text>
+              {runtime.recentClicks.length ? (
+                runtime.recentClicks
+                  .slice()
+                  .reverse()
+                  .map((item, index) => (
+                    <Card key={`${item.t}-${item.actualTargetId}-${index}`} withBorder padding="sm" radius="md">
+                      <Stack gap={4}>
+                        <Group justify="space-between" align="center">
+                          <Group gap="xs">
+                            <Badge variant="light">{formatClock(item.t)}</Badge>
+                            <Badge color={item.isCorrect ? 'green' : 'red'} variant="light">
+                              {item.isCorrect ? 'попали' : 'мимо'}
+                            </Badge>
+                            <Badge color={item.usedPrefetch ? 'teal' : 'gray'} variant="light">
+                              {item.usedPrefetch ? 'prefetch помог' : 'без prefetch'}
+                            </Badge>
+                          </Group>
+                          <Badge variant="outline">{formatSourceLabel(item.source)}</Badge>
+                        </Group>
+                        <Text size="sm">
+                          Факт: {item.actualTargetId}. Прогноз: {item.predictedTargetId ?? 'нет'} (
+                          {(item.confidence ?? 0).toFixed(2)}).
+                        </Text>
+                        <Text size="sm">
+                          Загрузка: baseline {formatMs(item.baselineWaitMs)}, факт{' '}
+                          {formatMs(item.actualWaitMs)}, экономия {formatMs(item.savedWaitMs)}.
+                          Лишних prefetch перед кликом: {item.wastedPrefetches}.
+                        </Text>
+                        <Text size="sm" c="dimmed">
+                          Ресурс: {item.requestUrl} · {item.requestSummary}
+                        </Text>
+                      </Stack>
+                    </Card>
+                  ))
+              ) : (
+                <Text size="sm" c="dimmed">
+                  Пока нет кликов. Пройдите CRM-сценарий или нажмите цели на debug-странице.
+                </Text>
+              )}
+            </Stack>
+          </Card>
+        </Stack>
+      </Card>
+
+      <Modal
+        opened={Boolean(learningResult)}
+        onClose={() => setLearningResult(null)}
+        title="Графики обучения исторической модели"
+        size="xl"
+      >
+        {learningResult ? (
+          <Stack gap="sm">
+            <Text size="sm" c="dimmed">
+              Прогон: {formatTableValue('time', learningResult.time)} ·{' '}
+              {learningResult.strategy}
+            </Text>
             <LearningChart
-              title="Доля истории в итоговой оценке гибрида"
-              description="X: номер клика текущего эксперимента, Y: historyPart / finalScore * 100 для итогового прогноза."
-              points={learningResult.learning.historyContributionPercent}
+              title="Loss исторической модели"
+              description="X: номер обучающего шага текущего эксперимента, Y: значение функции потерь."
+              points={learningResult.learning.lossRaw}
+              secondaryPoints={learningResult.learning.lossMovingAverage}
+              secondaryLabel="moving average по 5 точкам"
+              xLabel="обучающий шаг"
+            />
+            <LearningChart
+              title="Rolling Top-1 accuracy исторической ветви"
+              description="X: номер клика текущего эксперимента, Y: попадания history-модели в окне последних 10 кликов."
+              points={learningResult.learning.rollingHistoryTop1Accuracy}
               yMode="percent"
               yDomain={[0, 100]}
             />
-          ) : (
-            <Card withBorder padding="sm" radius="md">
-              <Stack gap={2}>
-                <Text fw={600} size="sm">
-                  Доля истории в итоговой оценке гибрида
-                </Text>
-                <Text size="sm" c="dimmed">
-                  Доступно только для hybrid-neural.
-                </Text>
-              </Stack>
-            </Card>
-          )}
-        </Stack>
-      ) : null}
-    </Modal>
+            {learningResult.strategy === 'hybrid-neural' ? (
+              <LearningChart
+                title="Доля истории в итоговой оценке гибрида"
+                description="X: номер клика текущего эксперимента, Y: historyPart / finalScore * 100 для итогового прогноза."
+                points={learningResult.learning.historyContributionPercent}
+                yMode="percent"
+                yDomain={[0, 100]}
+              />
+            ) : (
+              <Card withBorder padding="sm" radius="md">
+                <Stack gap={2}>
+                  <Text fw={600} size="sm">
+                    Доля истории в итоговой оценке гибрида
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    Доступно только для hybrid-neural.
+                  </Text>
+                </Stack>
+              </Card>
+            )}
+          </Stack>
+        ) : null}
+      </Modal>
     </>
   );
 };

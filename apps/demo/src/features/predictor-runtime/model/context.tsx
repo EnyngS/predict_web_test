@@ -26,8 +26,10 @@ import {
   type CrmTargetId,
 } from '../../../shared/demoData/crmData';
 import {
-  crmExperimentSteps,
-  type CrmExperimentStep,
+  buildExperimentSteps,
+  buildWarmupTargetIds,
+  crmExperimentScenarios,
+  type CrmExperimentRunStep,
 } from '../../../shared/demoData/crmExperiment';
 import {
   clearCrmMockCache,
@@ -168,10 +170,11 @@ export type DemoPredictorExperimentState = {
   strategy: PredictorStrategy | null;
   startedAt: number | null;
   finishedAt: number | null;
+  steps: CrmExperimentRunStep[];
   currentStepIndex: number;
   completedSteps: number;
   totalSteps: number;
-  currentStep: CrmExperimentStep | null;
+  currentStep: CrmExperimentRunStep | null;
 };
 
 export type DemoLearningChartPoint = {
@@ -219,10 +222,14 @@ export type DemoPredictorRuntimeValue = {
   prefetchStats: DemoPrefetchStats;
   experiment: DemoPredictorExperimentState;
   experimentResults: DemoExperimentResult[];
+  warmupRepeats: number;
+  setWarmupRepeats: (value: number) => void;
+  historyWarmupStatus: 'idle' | 'running' | 'finished';
   startSession: () => void;
   finishSession: () => void;
   resetSession: () => void;
   startExperiment: (strategy: PredictorStrategy) => void;
+  warmupHistory: () => Promise<void>;
   completeExperimentStep: (targetId: DemoPredictorActionId) => void;
   deleteExperimentResult: (id: string) => void;
   markIntent: (context: PredictorIntentContext<DemoPredictorActionId>) => void;
@@ -273,16 +280,21 @@ const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   avgLeadTimeMs: null,
 });
 
-const createIdleExperimentState = (): DemoPredictorExperimentState => ({
-  status: 'idle',
-  strategy: null,
-  startedAt: null,
-  finishedAt: null,
-  currentStepIndex: 0,
-  completedSteps: 0,
-  totalSteps: crmExperimentSteps.length,
-  currentStep: crmExperimentSteps[0] ?? null,
-});
+const createIdleExperimentState = (): DemoPredictorExperimentState => {
+  const steps = buildExperimentSteps();
+
+  return {
+    status: 'idle',
+    strategy: null,
+    startedAt: null,
+    finishedAt: null,
+    steps,
+    currentStepIndex: 0,
+    completedSteps: 0,
+    totalSteps: steps.length,
+    currentStep: steps[0] ?? null,
+  };
+};
 
 const finalizePrefetchStats = (
   stats: Omit<
@@ -414,6 +426,10 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [experimentResults, setExperimentResults] = useState<
     DemoExperimentResult[]
   >([]);
+  const [warmupRepeats, setWarmupRepeats] = useState(3);
+  const [historyWarmupStatus, setHistoryWarmupStatus] = useState<
+    'idle' | 'running' | 'finished'
+  >('idle');
   const [
     earlySignalKinematicFilterEnabled,
     setEarlySignalKinematicFilterEnabled,
@@ -849,9 +865,45 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setExperiment(createIdleExperimentState());
   }, [predictor, resetLearningStats, resetPrefetchStats]);
 
+  const warmupHistory = useCallback(async () => {
+    if (
+      sessionStatusRef.current === 'running' ||
+      !predictor.historyTrainingEnabled ||
+      historyWarmupStatus === 'running'
+    ) {
+      return;
+    }
+
+    const targetIds = buildWarmupTargetIds(
+      crmExperimentScenarios,
+      warmupRepeats,
+    ).map(toDemoTargetId);
+
+    if (!targetIds.length) {
+      return;
+    }
+
+    setHistoryWarmupStatus('running');
+    clearCrmMockCache();
+    prefetchEntriesRef.current.clear();
+
+    try {
+      await predictor.warmupHistory(targetIds);
+      setHistoryWarmupStatus('finished');
+    } catch (error) {
+      setHistoryWarmupStatus('idle');
+      throw error;
+    }
+  }, [
+    historyWarmupStatus,
+    predictor,
+    warmupRepeats,
+  ]);
+
   const startExperiment = useCallback(
     (strategy: PredictorStrategy) => {
       const startedAtValue = Date.now();
+      const steps = buildExperimentSteps(crmExperimentScenarios);
 
       predictor.stop();
       predictor.setStrategy(strategy);
@@ -873,10 +925,11 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         strategy,
         startedAt: startedAtValue,
         finishedAt: null,
+        steps,
         currentStepIndex: 0,
         completedSteps: 0,
-        totalSteps: crmExperimentSteps.length,
-        currentStep: crmExperimentSteps[0] ?? null,
+        totalSteps: steps.length,
+        currentStep: steps[0] ?? null,
       });
     },
     [predictor, resetLearningStats, resetPrefetchStats],
@@ -894,7 +947,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
 
       const completedSteps = experiment.completedSteps + 1;
       const currentStepIndex = experiment.currentStepIndex + 1;
-      const currentStep = crmExperimentSteps[currentStepIndex] ?? null;
+      const currentStep = experiment.steps[currentStepIndex] ?? null;
 
       if (!currentStep) {
         const finishedAtValue = Date.now();
@@ -965,10 +1018,14 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       prefetchStats,
       experiment,
       experimentResults,
+      warmupRepeats,
+      setWarmupRepeats,
+      historyWarmupStatus,
       startSession,
       finishSession,
       resetSession,
       startExperiment,
+      warmupHistory,
       completeExperimentStep,
       deleteExperimentResult,
       markIntent,
@@ -980,6 +1037,8 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       earlySignalKinematicFilterEnabled,
       deleteExperimentResult,
       experimentResults,
+      warmupRepeats,
+      historyWarmupStatus,
       markIntent,
       markOpen,
       openedTargetId,
@@ -995,6 +1054,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       startExperiment,
       startSession,
       startedAt,
+      warmupHistory,
       completeExperimentStep,
     ],
   );

@@ -16,6 +16,14 @@ export const CrmScenarioBanner = () => {
             <Text size="sm" c="dimmed">
               Текущее задание
             </Text>
+            {scenario.currentScenarioTitle ? (
+              <Text size="xs" c="dimmed">
+                {scenario.currentScenarioTitle}
+                {scenario.scenarioProgressLabel
+                  ? ` · шаг ${scenario.scenarioProgressLabel}`
+                  : ''}
+              </Text>
+            ) : null}
             <Text fw={700}>{scenario.currentTaskText}</Text>
             {!scenario.isRunning && !scenario.isFinished ? (
               <Button

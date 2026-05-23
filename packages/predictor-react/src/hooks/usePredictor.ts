@@ -61,6 +61,7 @@ export type PredictorHandle<ActionId extends string = string> = {
   clear: () => void;
   reset: () => void;
   resetHistory: () => Promise<void>;
+  warmupHistory: (targetIds: ActionId[]) => Promise<void>;
   registerTargetRef: (targetId: ActionId) => (node: HTMLElement | null) => void;
   getLayout: () => TargetLayout[];
   getRecentEvents: (windowMs?: number, endTimeMs?: number) => RawEvent[];
@@ -217,6 +218,7 @@ export const usePredictor = <ActionId extends string = string>(
     clear: controller.clear,
     reset: controller.reset,
     resetHistory: controller.resetHistory,
+    warmupHistory: controller.warmupHistory,
     registerTargetRef,
     getLayout: controller.getLayout,
     getRecentEvents: controller.getRecentEvents,
