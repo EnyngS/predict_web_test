@@ -131,6 +131,11 @@ export interface PredictionSnapshot {
     mouseWeight: number;
     historyWeight: number;
     historyModel: HistoryModelKind | null;
+    diagnosticTargetId: string | null;
+    mousePart: number | null;
+    historyPart: number | null;
+    finalScore: number | null;
+    historyContributionPercent: number | null;
   };
 }
 

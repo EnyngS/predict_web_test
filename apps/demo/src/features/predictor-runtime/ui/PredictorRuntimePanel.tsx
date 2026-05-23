@@ -1,15 +1,18 @@
+import { useState } from 'react';
 import {
   ActionIcon,
   Badge,
   Button,
   Card,
   Group,
+  Modal,
   Stack,
   Switch,
   Table,
   Text,
 } from '@mantine/core';
 import {
+  IconChartLine,
   IconDownload,
   IconPlayerPlay,
   IconTargetArrow,
@@ -23,7 +26,10 @@ import {
   useDemoPredictorRuntime,
 } from '../model/context';
 
-type ExperimentResultColumn = Exclude<keyof DemoExperimentResult, 'id'>;
+type ExperimentResultColumn = Exclude<
+  keyof DemoExperimentResult,
+  'id' | 'learning'
+>;
 
 const csvColumns = [
   'time',
@@ -44,6 +50,26 @@ const csvColumns = [
   'avgSavedMs',
   'totalSavedMs',
 ] as const satisfies ReadonlyArray<ExperimentResultColumn>;
+
+const columnLabels: Record<ExperimentResultColumn, string> = {
+  time: 'Время',
+  strategy: 'Стратегия',
+  threshold: 'Порог',
+  stepsTotal: 'Шагов',
+  clicksTotal: 'Кликов',
+  prefetchTotal: 'Prefetch',
+  TP: 'TP',
+  FP: 'FP',
+  FN: 'FN',
+  precision: 'Precision',
+  recall: 'Recall',
+  f1: 'F1',
+  avgLeadTimeMs: 'Средний lead',
+  avgWaitWithoutPrefetchMs: 'Ожидание без prefetch',
+  avgActualWaitMs: 'Факт. ожидание',
+  avgSavedMs: 'Средняя экономия',
+  totalSavedMs: 'Скрыто всего',
+};
 
 const percentageColumns = new Set<ExperimentResultColumn>([
   'precision',
@@ -164,6 +190,195 @@ const downloadCsv = (filename: string, csv: string) => {
 const formatCsvDate = (date: Date) =>
   date.toISOString().slice(0, 19).replace(/[:T]/g, '-');
 
+const formatChartY = (value: number, mode: 'number' | 'percent') =>
+  mode === 'percent' ? `${Math.round(value)}%` : value.toFixed(3);
+
+const pointsToPolyline = ({
+  points,
+  minX,
+  maxX,
+  minY,
+  maxY,
+  width,
+  height,
+  padding,
+}: {
+  points: Array<{ x: number; y: number }>;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  width: number;
+  height: number;
+  padding: number;
+}) => {
+  const xRange = Math.max(1, maxX - minX);
+  const yRange = Math.max(0.0001, maxY - minY);
+
+  return points
+    .map((point) => {
+      const x = padding + ((point.x - minX) / xRange) * (width - padding * 2);
+      const y =
+        height -
+        padding -
+        ((point.y - minY) / yRange) * (height - padding * 2);
+
+      return `${x},${y}`;
+    })
+    .join(' ');
+};
+
+const LearningChart = ({
+  title,
+  description,
+  points,
+  secondaryPoints,
+  secondaryLabel,
+  xLabel = 'клик',
+  yMode = 'number',
+  yDomain,
+  emptyText = 'Недостаточно данных для графика.',
+}: {
+  title: string;
+  description: string;
+  points: Array<{ x: number; y: number }>;
+  secondaryPoints?: Array<{ x: number; y: number }>;
+  secondaryLabel?: string;
+  xLabel?: string;
+  yMode?: 'number' | 'percent';
+  yDomain?: [number, number];
+  emptyText?: string;
+}) => {
+  const width = 640;
+  const height = 220;
+  const padding = 36;
+  const visiblePoints = [...points, ...(secondaryPoints ?? [])];
+  const xValues = visiblePoints.map((point) => point.x);
+  const yValues = visiblePoints.map((point) => point.y);
+  const minX = Math.min(...xValues, 0);
+  const maxX = Math.max(...xValues, 1);
+  const minY = yDomain?.[0] ?? Math.min(...yValues, 0);
+  const maxY = yDomain?.[1] ?? Math.max(...yValues, 1);
+  const xRange = Math.max(1, maxX - minX);
+  const yRange = Math.max(0.0001, maxY - minY);
+  const chartPoints = pointsToPolyline({
+    points,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width,
+    height,
+    padding,
+  });
+  const secondaryChartPoints = secondaryPoints
+    ? pointsToPolyline({
+        points: secondaryPoints,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        width,
+        height,
+        padding,
+      })
+    : '';
+
+  return (
+    <Card withBorder padding="sm" radius="md">
+      <Stack gap="xs">
+        <Stack gap={2}>
+          <Text fw={600} size="sm">
+            {title}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {description}
+          </Text>
+        </Stack>
+
+        {visiblePoints.length ? (
+          <svg
+            role="img"
+            aria-label={title}
+            viewBox={`0 0 ${width} ${height}`}
+            width="100%"
+            height={height}
+          >
+            <line
+              x1={padding}
+              y1={height - padding}
+              x2={width - padding}
+              y2={height - padding}
+              stroke="var(--mantine-color-gray-4)"
+            />
+            <line
+              x1={padding}
+              y1={padding}
+              x2={padding}
+              y2={height - padding}
+              stroke="var(--mantine-color-gray-4)"
+            />
+            <polyline
+              fill="none"
+              stroke="var(--mantine-color-blue-6)"
+              strokeOpacity={secondaryPoints?.length ? 0.45 : 1}
+              strokeWidth={2.5}
+              points={chartPoints}
+            />
+            {secondaryPoints?.length ? (
+              <polyline
+                fill="none"
+                stroke="var(--mantine-color-orange-6)"
+                strokeWidth={3}
+                points={secondaryChartPoints}
+              />
+            ) : null}
+            {points.map((point) => {
+              const x =
+                padding + ((point.x - minX) / xRange) * (width - padding * 2);
+              const y =
+                height -
+                padding -
+                ((point.y - minY) / yRange) * (height - padding * 2);
+
+              return (
+                <circle
+                  key={`${point.x}-${point.y}`}
+                  cx={x}
+                  cy={y}
+                  r={3.5}
+                  fill="var(--mantine-color-blue-6)"
+                />
+              );
+            })}
+            <text x={padding} y={height - 10} fontSize={12} fill="currentColor">
+              X: {xLabel}
+            </text>
+            <text x={width - padding - 84} y={height - 10} fontSize={12} fill="currentColor">
+              {maxX}
+            </text>
+            <text x={4} y={padding + 4} fontSize={12} fill="currentColor">
+              {formatChartY(maxY, yMode)}
+            </text>
+            <text x={4} y={height - padding + 4} fontSize={12} fill="currentColor">
+              {formatChartY(minY, yMode)}
+            </text>
+          </svg>
+        ) : (
+          <Text size="sm" c="dimmed">
+            {emptyText}
+          </Text>
+        )}
+        {secondaryLabel ? (
+          <Text size="xs" c="dimmed">
+            Синяя линия - raw, оранжевая - {secondaryLabel}.
+          </Text>
+        ) : null}
+      </Stack>
+    </Card>
+  );
+};
+
 const strategyButtons = [
   { value: 'mouse', label: 'heuristic' },
   { value: 'history-neural', label: 'history neural' },
@@ -176,6 +391,8 @@ const PredictorRuntimePanel = () => {
   const runtime = useDemoPredictorRuntime();
   const prediction = predictor.prediction;
   const history = prediction.history;
+  const [learningResult, setLearningResult] =
+    useState<DemoExperimentResult | null>(null);
 
   const handleStartExperiment = () => {
     runtime.startExperiment(predictor.strategy);
@@ -198,6 +415,7 @@ const PredictorRuntimePanel = () => {
   };
 
   return (
+    <>
     <Card withBorder shadow="sm" radius="md">
       <Stack gap="md">
         <Group justify="space-between" align="center">
@@ -255,11 +473,14 @@ const PredictorRuntimePanel = () => {
                   <Table.Tr>
                     {csvColumns.map((column) => (
                       <Table.Th key={column}>
-                        <Text size="xs" ff="monospace">
-                          {column}
+                        <Text size="xs">
+                          {columnLabels[column]}
                         </Text>
                       </Table.Th>
                     ))}
+                    <Table.Th>
+                      <Text size="xs">Обучение</Text>
+                    </Table.Th>
                     <Table.Th />
                   </Table.Tr>
                 </Table.Thead>
@@ -271,6 +492,15 @@ const PredictorRuntimePanel = () => {
                           {formatTableValue(column, result[column])}
                         </Table.Td>
                       ))}
+                      <Table.Td>
+                        <ActionIcon
+                          variant="subtle"
+                          aria-label="Графики обучения"
+                          onClick={() => setLearningResult(result)}
+                        >
+                          <IconChartLine size={16} />
+                        </ActionIcon>
+                      </Table.Td>
                       <Table.Td>
                         <ActionIcon
                           variant="subtle"
@@ -418,6 +648,58 @@ const PredictorRuntimePanel = () => {
         </Card>
       </Stack>
     </Card>
+
+    <Modal
+      opened={Boolean(learningResult)}
+      onClose={() => setLearningResult(null)}
+      title="Графики обучения исторической модели"
+      size="xl"
+    >
+      {learningResult ? (
+        <Stack gap="sm">
+          <Text size="sm" c="dimmed">
+            Прогон: {formatTableValue('time', learningResult.time)} ·{' '}
+            {learningResult.strategy}
+          </Text>
+          <LearningChart
+            title="Loss исторической модели"
+            description="X: номер обучающего шага текущего эксперимента, Y: значение функции потерь."
+            points={learningResult.learning.lossRaw}
+            secondaryPoints={learningResult.learning.lossMovingAverage}
+            secondaryLabel="moving average по 5 точкам"
+            xLabel="обучающий шаг"
+          />
+          <LearningChart
+            title="Rolling Top-1 accuracy исторической ветви"
+            description="X: номер клика текущего эксперимента, Y: попадания history-модели в окне последних 10 кликов."
+            points={learningResult.learning.rollingHistoryTop1Accuracy}
+            yMode="percent"
+            yDomain={[0, 100]}
+          />
+          {learningResult.strategy === 'hybrid-neural' ? (
+            <LearningChart
+              title="Доля истории в итоговой оценке гибрида"
+              description="X: номер клика текущего эксперимента, Y: historyPart / finalScore * 100 для итогового прогноза."
+              points={learningResult.learning.historyContributionPercent}
+              yMode="percent"
+              yDomain={[0, 100]}
+            />
+          ) : (
+            <Card withBorder padding="sm" radius="md">
+              <Stack gap={2}>
+                <Text fw={600} size="sm">
+                  Доля истории в итоговой оценке гибрида
+                </Text>
+                <Text size="sm" c="dimmed">
+                  Доступно только для hybrid-neural.
+                </Text>
+              </Stack>
+            </Card>
+          )}
+        </Stack>
+      ) : null}
+    </Modal>
+    </>
   );
 };
 

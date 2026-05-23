@@ -31,6 +31,13 @@ export interface SerializedModelWeight {
   values: number[];
 }
 
+export interface NeuralHistoryTrainingPoint {
+  step: number;
+  observationCount: number;
+  loss: number;
+  warmupWeight: number;
+}
+
 export interface NeuralHistoryTopCandidate {
   id: string;
   s: number;

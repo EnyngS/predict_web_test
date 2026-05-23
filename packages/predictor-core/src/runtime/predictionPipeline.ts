@@ -41,6 +41,11 @@ const createBlend = ({
   mouseWeight: family === 'history' ? 0 : 1,
   historyWeight: family === 'history' ? 1 : 0,
   historyModel,
+  diagnosticTargetId: null,
+  mousePart: null,
+  historyPart: null,
+  finalScore: null,
+  historyContributionPercent: null,
 });
 
 const createNeuralBlend = (
@@ -49,7 +54,35 @@ const createNeuralBlend = (
   mouseWeight: source === 'mouse' ? 1 : 0,
   historyWeight: source === 'history-neural' ? 1 : 0,
   historyModel: 'neural',
+  diagnosticTargetId: null,
+  mousePart: null,
+  historyPart: null,
+  finalScore: null,
+  historyContributionPercent: null,
 });
+
+const attachHybridContributionDiagnostics = (
+  blend: PredictionSnapshot['blend'],
+  topCandidate: { id: string; mouseScore: number | null; historyScore: number | null } | undefined,
+) => {
+  if (!topCandidate || blend.historyModel !== 'neural') {
+    return blend;
+  }
+
+  const mousePart = (topCandidate.mouseScore ?? 0) * blend.mouseWeight;
+  const historyPart = (topCandidate.historyScore ?? 0) * blend.historyWeight;
+  const finalScore = mousePart + historyPart;
+
+  return {
+    ...blend,
+    diagnosticTargetId: topCandidate.id,
+    mousePart,
+    historyPart,
+    finalScore,
+    historyContributionPercent:
+      finalScore > 0 ? (historyPart / finalScore) * 100 : 0,
+  };
+};
 
 const createEmptyHeuristicPrediction = (): HeuristicPrediction => ({
   predictedTargetId: null,
@@ -201,10 +234,9 @@ export const runPredictionPipeline = (params: {
   );
   const historyScores = historyResult?.scores ?? null;
   const mouse = buildHeuristicPrediction(heuristicResult);
-  const history =
-    resolved.family === 'mouse'
-      ? createEmptyHistoryPrediction(null)
-      : buildHistoryPrediction(historyResult);
+  const history = params.historyNeural
+    ? buildHistoryPrediction(historyResult)
+    : createEmptyHistoryPrediction(resolved.historyModel);
   const hasHeuristic = hasPositiveScores(candidateTargetIds, heuristicScores);
   const hasHistory = hasPositiveScores(candidateTargetIds, historyScores);
 
@@ -262,6 +294,7 @@ export const runPredictionPipeline = (params: {
   if (source === 'history-neural') {
     confidence = history.confidence;
   } else if (source === 'hybrid-neural') {
+    blend = attachHybridContributionDiagnostics(blend, top);
     confidence = computeHybridConfidence({
       rankedCandidates,
       heuristicConfidence: mouse.confidence,

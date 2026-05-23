@@ -40,6 +40,7 @@ import {
 } from './intentGate';
 import {
   NeuralHistoryModel,
+  type NeuralHistoryTrainingPoint,
   type NeuralHistoryModelOptions,
 } from '../strategies/historyNeural';
 import type { KeyValueStorage } from '../storage';
@@ -183,6 +184,7 @@ export type PredictorControllerState = {
   alarmStats: AlarmStats;
   historyLastTargetId: string | null;
   historyTrainingEnabled: boolean;
+  historyTrainingTelemetry: NeuralHistoryTrainingPoint[];
 };
 
 export type PredictorControllerOptions<ActionId extends string = string> = {
@@ -239,6 +241,7 @@ export class PredictorController<ActionId extends string = string> {
   private historySaveTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private tickTimer: ReturnType<typeof globalThis.setInterval> | null = null;
   private heldPrediction: HeldPrediction | null = null;
+  private historyTrainingPromise: Promise<void> = Promise.resolve();
 
   private state: PredictorControllerState;
 
@@ -297,6 +300,7 @@ export class PredictorController<ActionId extends string = string> {
       alarmStats: this.alarmPolicy.getStats(),
       historyLastTargetId: null,
       historyTrainingEnabled: this.historyTrainingEnabled,
+      historyTrainingTelemetry: [],
     };
 
     void this.loadHistory();
@@ -319,6 +323,8 @@ export class PredictorController<ActionId extends string = string> {
 
   getRecentEvents = (windowMs?: number, endTimeMs?: number) =>
     this.behaviorTracker.getRecentEvents(windowMs ?? this.sampleWindowMs, endTimeMs);
+
+  waitForHistoryTraining = () => this.historyTrainingPromise;
 
   setTargetNode = (targetId: ActionId, node: TargetNode | null) => {
     this.targetRegistry.setTargetNode(targetId, node);
@@ -395,6 +401,7 @@ export class PredictorController<ActionId extends string = string> {
     this.setState({
       historyLastTargetId: null,
       prediction: nextPrediction,
+      historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
     });
   };
 
@@ -425,11 +432,26 @@ export class PredictorController<ActionId extends string = string> {
     this.alarmOutcomes = capList([...this.alarmOutcomes, ...outcomes]);
 
     if (this.historyTrainingEnabled) {
-      void this.historyNeural.recordClick(
-        targetId,
-        actionPrediction.candidateTargetIds,
-      );
-      this.scheduleHistorySave();
+      this.historyTrainingPromise = this.historyTrainingPromise
+        .then(() =>
+          this.historyNeural.recordClick(
+            targetId,
+            actionPrediction.candidateTargetIds,
+          ),
+        )
+        .then(() => {
+          this.scheduleHistorySave();
+          const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
+          this.emitPrediction(nextPrediction);
+          this.setState({
+            historyLastTargetId: this.historyNeural.getLastTargetId(),
+            historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
+            prediction: nextPrediction,
+          });
+        })
+        .catch((error) => {
+          console.warn('Failed to train neural history model', error);
+        });
     }
 
     const nextMetrics: PredictorRuntimeMetrics = {
@@ -489,6 +511,7 @@ export class PredictorController<ActionId extends string = string> {
     this.setState({
       historyLastTargetId: this.historyNeural.getLastTargetId(),
       prediction: nextPrediction,
+      historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
     });
   }
 

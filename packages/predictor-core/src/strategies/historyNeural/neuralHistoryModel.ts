@@ -12,6 +12,7 @@ import type {
   PersistedNeuralHistoryState,
   SerializedModelWeight,
   NeuralHistoryModelOptions,
+  NeuralHistoryTrainingPoint,
 } from './types';
 
 const DEFAULT_CONFIG: NeuralHistoryModelConfig = {
@@ -27,6 +28,7 @@ const DEFAULT_CONFIG: NeuralHistoryModelConfig = {
 
 const REPLAY_BUFFER_SIZE = 48;
 const REPLAY_BATCH_SIZE = 6;
+const TRAINING_TELEMETRY_LIMIT = 500;
 
 const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
@@ -151,6 +153,7 @@ export class NeuralHistoryModel {
   private modelWeights: SerializedModelWeight[] | null = null;
   private model: tf.LayersModel | null = null;
   private replayBuffer: ReplayExample[] = [];
+  private trainingTelemetry: NeuralHistoryTrainingPoint[] = [];
 
   constructor(
     storageKey: string,
@@ -280,7 +283,12 @@ export class NeuralHistoryModel {
       observationCount: this.observationCount,
       trainedSteps: this.trainedSteps,
       vocabSize: this.targetIds.length,
+      averageLoss: this.getAverageLoss(),
     };
+  }
+
+  getTrainingTelemetry(): NeuralHistoryTrainingPoint[] {
+    return this.trainingTelemetry.map((point) => ({ ...point }));
   }
 
   getLastTargetId(): string | null {
@@ -341,8 +349,14 @@ export class NeuralHistoryModel {
 
     try {
       for (let step = 0; step < this.config.trainingStepsPerClick; step += 1) {
-        await model.trainOnBatch(historyTensor, labelTensor);
+        const batchLoss = await model.trainOnBatch(historyTensor, labelTensor);
         this.trainedSteps += 1;
+        this.pushTrainingTelemetry({
+          step: this.trainedSteps,
+          observationCount: this.observationCount + 1,
+          loss: this.resolveLossValue(batchLoss),
+          warmupWeight: this.computeWarmupWeight(this.observationCount + 1),
+        });
       }
       this.modelWeights = serializeWeights(model);
       this.pushReplayExample(currentExample);
@@ -380,7 +394,7 @@ export class NeuralHistoryModel {
         warmupWeight,
         sequenceLengthUsed: this.recentTargets.length,
         vocabSize: this.targetIds.length,
-        averageLoss: null,
+        averageLoss: this.getAverageLoss(),
         top,
       },
     };
@@ -448,10 +462,35 @@ export class NeuralHistoryModel {
     ];
   }
 
-  private computeWarmupWeight() {
+  private computeWarmupWeight(observationCount = this.observationCount) {
     if (this.trainedSteps <= 0) return 0;
-    const progress = clamp(this.observationCount / this.config.warmupMinObservations);
+    const progress = clamp(observationCount / this.config.warmupMinObservations);
     return this.config.hybridHistoryWeightMax * progress;
+  }
+
+  private getAverageLoss() {
+    if (!this.trainingTelemetry.length) {
+      return null;
+    }
+
+    const recent = this.trainingTelemetry.slice(-20);
+    return recent.reduce((sum, point) => sum + point.loss, 0) / recent.length;
+  }
+
+  private resolveLossValue(value: number | number[]) {
+    const loss = Array.isArray(value) ? value[0] : value;
+    return Number.isFinite(loss) ? Number(loss) : 0;
+  }
+
+  private pushTrainingTelemetry(point: NeuralHistoryTrainingPoint) {
+    this.trainingTelemetry.push(point);
+
+    if (this.trainingTelemetry.length > TRAINING_TELEMETRY_LIMIT) {
+      this.trainingTelemetry.splice(
+        0,
+        this.trainingTelemetry.length - TRAINING_TELEMETRY_LIMIT,
+      );
+    }
   }
 
   private sampleReplayExamples(limit: number) {
@@ -481,6 +520,7 @@ export class NeuralHistoryModel {
     this.lastTargetId = null;
     this.modelWeights = null;
     this.replayBuffer = [];
+    this.trainingTelemetry = [];
     this.disposeModel();
   }
 

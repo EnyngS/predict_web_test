@@ -15,6 +15,11 @@ const neuralBlend = (mouseWeight: number, historyWeight: number) => ({
   mouseWeight,
   historyWeight,
   historyModel: 'neural' as const,
+  diagnosticTargetId: null,
+  mousePart: null,
+  historyPart: null,
+  finalScore: null,
+  historyContributionPercent: null,
 });
 
 const computeRankingConfidence = (rankedCandidates: RankedCandidateScore[]) => {

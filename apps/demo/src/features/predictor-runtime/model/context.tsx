@@ -108,6 +108,14 @@ type DemoPrefetchEntry = {
   promise: Promise<CrmMockApiResult>;
 };
 
+type DemoLearningStats = {
+  lossStartIndex: number;
+  clickCount: number;
+  historyTop1Window: boolean[];
+  rollingHistoryTop1Accuracy: DemoLearningChartPoint[];
+  historyContributionPercent: DemoLearningChartPoint[];
+};
+
 export type DemoPrefetchStats = {
   requestsStarted: number;
   tp: number;
@@ -166,6 +174,18 @@ export type DemoPredictorExperimentState = {
   currentStep: CrmExperimentStep | null;
 };
 
+export type DemoLearningChartPoint = {
+  x: number;
+  y: number;
+};
+
+export type DemoExperimentLearningCharts = {
+  lossRaw: DemoLearningChartPoint[];
+  lossMovingAverage: DemoLearningChartPoint[];
+  rollingHistoryTop1Accuracy: DemoLearningChartPoint[];
+  historyContributionPercent: DemoLearningChartPoint[];
+};
+
 export type DemoExperimentResult = {
   id: string;
   time: string;
@@ -185,6 +205,7 @@ export type DemoExperimentResult = {
   avgActualWaitMs: number | null;
   avgSavedMs: number | null;
   totalSavedMs: number;
+  learning: DemoExperimentLearningCharts;
 };
 
 export type DemoPredictorRuntimeValue = {
@@ -225,6 +246,9 @@ const DemoPredictorRuntimeContext =
   createContext<DemoPredictorRuntimeValue | null>(null);
 
 const MAX_CLICK_LOG = 24;
+const HISTORY_ACCURACY_WINDOW = 10;
+const HISTORY_ACCURACY_MIN_CLICKS = 3;
+const LOSS_MOVING_AVERAGE_WINDOW = 5;
 
 const capList = <T,>(items: T[], limit: number) =>
   items.length > limit ? items.slice(items.length - limit) : items;
@@ -303,6 +327,14 @@ const finalizePrefetchStats = (
 const toDemoTargetId = (targetId: CrmTargetId) =>
   targetId as DemoPredictorActionId;
 
+const createLearningStats = (lossStartIndex: number): DemoLearningStats => ({
+  lossStartIndex,
+  clickCount: 0,
+  historyTop1Window: [],
+  rollingHistoryTop1Accuracy: [],
+  historyContributionPercent: [],
+});
+
 const formatExperimentStrategy = (strategy: PredictorStrategy) =>
   strategy === 'mouse' ? 'heuristic' : strategy;
 
@@ -311,18 +343,35 @@ const roundNumber = (value: number | null) =>
 
 const roundPercent = (value: number) => Number((value * 100).toFixed(2));
 
+const createMovingAverage = (
+  points: DemoLearningChartPoint[],
+  windowSize: number,
+) =>
+  points.map((point, index) => {
+    const window = points.slice(Math.max(0, index - windowSize + 1), index + 1);
+    const average =
+      window.reduce((sum, item) => sum + item.y, 0) / Math.max(1, window.length);
+
+    return {
+      x: point.x,
+      y: Number(average.toFixed(4)),
+    };
+  });
+
 const createExperimentResult = ({
   strategy,
   threshold,
   totalSteps,
   stats,
   finishedAt,
+  learning,
 }: {
   strategy: PredictorStrategy;
   threshold: number;
   totalSteps: number;
   stats: DemoPrefetchStats;
   finishedAt: number;
+  learning: DemoExperimentLearningCharts;
 }): DemoExperimentResult => ({
   id: `${finishedAt}-${strategy}-${stats.totalClicks}-${stats.requestsStarted}`,
   time: new Date(finishedAt).toISOString(),
@@ -342,6 +391,7 @@ const createExperimentResult = ({
   avgActualWaitMs: roundNumber(stats.avgActualWaitMs),
   avgSavedMs: roundNumber(stats.avgSavedWaitMs),
   totalSavedMs: Math.round(stats.totalSavedWaitMs),
+  learning,
 });
 
 export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
@@ -371,6 +421,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
   const prefetchStatsRef = useRef<DemoPrefetchStats>(createEmptyPrefetchStats());
+  const learningStatsRef = useRef<DemoLearningStats>(createLearningStats(0));
   const prefetchEntriesRef = useRef(
     new Map<DemoPredictorActionId, DemoPrefetchEntry>(),
   );
@@ -397,6 +448,46 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     prefetchStatsRef.current = nextStats;
     setPrefetchStats(nextStats);
   }, []);
+
+  const recordLearningClick = useCallback(
+    (
+      result: PredictorActionResult,
+      targetId: DemoPredictorActionId,
+      clickNumber: number,
+    ) => {
+      const learningStats = learningStatsRef.current;
+      const isHistoryTop1Correct =
+        result.prediction.history.predictedTargetId === targetId;
+
+      learningStats.clickCount = clickNumber;
+      learningStats.historyTop1Window.push(isHistoryTop1Correct);
+
+      if (learningStats.historyTop1Window.length > HISTORY_ACCURACY_WINDOW) {
+        learningStats.historyTop1Window.shift();
+      }
+
+      if (clickNumber >= HISTORY_ACCURACY_MIN_CLICKS) {
+        const correctCount = learningStats.historyTop1Window.filter(Boolean).length;
+
+        learningStats.rollingHistoryTop1Accuracy.push({
+          x: clickNumber,
+          y: Number(
+            ((correctCount / learningStats.historyTop1Window.length) * 100).toFixed(2),
+          ),
+        });
+      }
+
+      if (result.prediction.strategy === 'hybrid-neural') {
+        learningStats.historyContributionPercent.push({
+          x: clickNumber,
+          y: Number(
+            (result.prediction.blend.historyContributionPercent ?? 0).toFixed(2),
+          ),
+        });
+      }
+    },
+    [],
+  );
 
   const predictorConfig = useMemo<DemoPredictorRuntimeConfig>(
     () => ({
@@ -431,6 +522,36 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   });
   const clearBehaviorBuffer = predictor.clear;
   const predictorRunning = predictor.running;
+
+  const resetLearningStats = useCallback(() => {
+    learningStatsRef.current = createLearningStats(
+      predictor.historyTrainingTelemetry.length,
+    );
+  }, [predictor.historyTrainingTelemetry.length]);
+
+  const buildLearningCharts = useCallback((): DemoExperimentLearningCharts => {
+    const learningStats = learningStatsRef.current;
+    const lossRaw = predictor.historyTrainingTelemetry
+      .slice(learningStats.lossStartIndex)
+      .map((point, index) => ({
+        x: index + 1,
+        y: Number(point.loss.toFixed(4)),
+      }));
+
+    return {
+      lossRaw,
+      lossMovingAverage: createMovingAverage(
+        lossRaw,
+        LOSS_MOVING_AVERAGE_WINDOW,
+      ),
+      rollingHistoryTop1Accuracy: [
+        ...learningStats.rollingHistoryTop1Accuracy,
+      ],
+      historyContributionPercent: [
+        ...learningStats.historyContributionPercent,
+      ],
+    };
+  }, [predictor.historyTrainingTelemetry]);
 
   useEffect(() => {
     if (!predictorRunning || typeof window === 'undefined') {
@@ -620,7 +741,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         ),
       );
 
-      applyPrefetchStats((current) =>
+      const nextStats = applyPrefetchStats((current) =>
         finalizePrefetchStats({
           ...current,
           tp: current.tp + (usedPrefetch ? 1 : 0),
@@ -635,6 +756,8 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         }),
       );
 
+      await predictor.waitForHistoryTraining();
+      recordLearningClick(result, targetId, nextStats.totalClicks);
       setOpenedTargetId(targetId);
 
       console.info('[prefetch] click result', {
@@ -650,7 +773,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         predictionConfidence: result.prediction.confidence,
       });
     },
-    [applyPrefetchStats],
+    [applyPrefetchStats, predictor, recordLearningClick],
   );
 
   const startSession = useCallback(() => {
@@ -666,8 +789,9 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
     resetPrefetchStats();
+    resetLearningStats();
     setExperiment(createIdleExperimentState());
-  }, [predictor, resetPrefetchStats]);
+  }, [predictor, resetLearningStats, resetPrefetchStats]);
 
   const finishSession = useCallback(() => {
     const finishedAtValue = Date.now();
@@ -683,6 +807,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
           totalSteps: experiment.totalSteps,
           stats: finalStats,
           finishedAt: finishedAtValue,
+          learning: buildLearningCharts(),
         }),
       ]);
     }
@@ -700,7 +825,13 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
           }
         : experiment,
     );
-  }, [clearPrefetchEntries, experiment, predictor, predictorConfig.intentMinConfidence]);
+  }, [
+    buildLearningCharts,
+    clearPrefetchEntries,
+    experiment,
+    predictor,
+    predictorConfig.intentMinConfidence,
+  ]);
 
   const resetSession = useCallback(() => {
     predictor.stop();
@@ -714,8 +845,9 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
     resetPrefetchStats();
+    resetLearningStats();
     setExperiment(createIdleExperimentState());
-  }, [predictor, resetPrefetchStats]);
+  }, [predictor, resetLearningStats, resetPrefetchStats]);
 
   const startExperiment = useCallback(
     (strategy: PredictorStrategy) => {
@@ -735,6 +867,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       setPrefetchedAtByTargetId({});
       setRecentClicks([]);
       resetPrefetchStats();
+      resetLearningStats();
       setExperiment({
         status: 'running',
         strategy,
@@ -746,7 +879,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         currentStep: crmExperimentSteps[0] ?? null,
       });
     },
-    [predictor, resetPrefetchStats],
+    [predictor, resetLearningStats, resetPrefetchStats],
   );
 
   const completeExperimentStep = useCallback(
@@ -777,6 +910,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
               totalSteps: experiment.totalSteps,
               stats: finalStats,
               finishedAt: finishedAtValue,
+              learning: buildLearningCharts(),
             }),
           ]);
         }
@@ -804,6 +938,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     },
     [
       clearPrefetchEntries,
+      buildLearningCharts,
       experiment,
       predictor,
       predictorConfig.intentMinConfidence,

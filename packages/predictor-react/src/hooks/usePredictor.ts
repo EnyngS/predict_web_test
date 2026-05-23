@@ -10,6 +10,7 @@ import {
   PredictorController,
   type AlarmStateSnapshot,
   type AlarmStats,
+  type NeuralHistoryTrainingPoint,
   type PredictionSnapshot,
   type PredictorActionConfig as CorePredictorActionConfig,
   type PredictorActionResult as CorePredictorActionResult,
@@ -70,6 +71,8 @@ export type PredictorHandle<ActionId extends string = string> = {
   historyLastTargetId: string | null;
   historyTrainingEnabled: boolean;
   setHistoryTrainingEnabled: (enabled: boolean) => void;
+  historyTrainingTelemetry: NeuralHistoryTrainingPoint[];
+  waitForHistoryTraining: () => Promise<void>;
   recordAction: (targetId: ActionId) => PredictorActionResult;
   handleChoice: (targetId: ActionId) => PredictorActionResult;
   actions: PredictorActionsApi<ActionId>;
@@ -224,6 +227,8 @@ export const usePredictor = <ActionId extends string = string>(
     historyLastTargetId: state.historyLastTargetId,
     historyTrainingEnabled: state.historyTrainingEnabled,
     setHistoryTrainingEnabled: controller.setHistoryTrainingEnabled,
+    historyTrainingTelemetry: state.historyTrainingTelemetry,
+    waitForHistoryTraining: controller.waitForHistoryTraining,
     recordAction: controller.recordAction,
     handleChoice: controller.recordAction,
     actions: actionsApi,
