@@ -111,6 +111,29 @@ test('heuristic lookahead can prefer the farther button on the same movement lin
   assert.ok(far.score > near.score);
 });
 
+test('heuristic scorer keeps the currently hovered button above lookahead', () => {
+  const layouts = [
+    createLayout('current', 220, 260),
+    createLayout('next', 330, 370),
+  ];
+  const result = scoreHeuristicCandidateDetails(
+    buildPack(
+      [move(0, 120), move(100, 160), move(200, 200), move(300, 240)],
+      layouts,
+    ),
+  );
+
+  assert.ok(result);
+  assert.equal(result.predictedTargetId, 'current');
+
+  const current = getCandidate(result, 'current');
+  const next = getCandidate(result, 'next');
+  assert.equal(current.breakdown.hoverScore, 1);
+  assert.equal(next.breakdown.lookaheadScore, 1);
+  assert.ok(current.score < 1);
+  assert.ok(current.score > next.score);
+});
+
 test('heuristic scorer lowers confidence when the cursor passes nearby but is not aimed at the button', () => {
   const layouts = [createLayout('button', 300, 340, 300, 340)];
   const result = scoreHeuristicCandidateDetails(

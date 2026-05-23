@@ -11,11 +11,11 @@ const WEIGHT_KEYS = [
 ] as const;
 
 export const DEFAULT_HEURISTIC_SCORING_WEIGHTS: ResolvedHeuristicScoringWeights = {
-  proximity: 0.22,
-  direction: 0.3,
+  proximity: 0.24,
+  direction: 0.24,
   approach: 0.18,
-  lookahead: 0.25,
-  hover: 0.05,
+  lookahead: 0.18,
+  hover: 0.16,
 };
 
 type WeightKey = keyof ResolvedHeuristicScoringWeights;

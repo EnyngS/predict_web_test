@@ -1,4 +1,4 @@
-﻿import {
+import {
   createContext,
   useCallback,
   useContext,
@@ -15,22 +15,32 @@ import {
   type PredictionSnapshot,
   type PredictorActionResult,
   type PredictorIntentContext,
+  type PredictorStrategy,
   usePredictor,
 } from '@diplom/predictor-react';
 
-export const demoPredictorActionIds = definePredictorActionIds(
-  [
-    'catalog-open-1',
-    'catalog-open-2',
-    'catalog-open-3',
-    'catalog-open-4',
-    'catalog-open-5',
-    'catalog-open-6',
-  ] as const,
-);
+import {
+  crmResources,
+  crmTargetIds,
+  type CrmResource,
+  type CrmTargetId,
+} from '../../../shared/demoData/crmData';
+import {
+  crmExperimentSteps,
+  type CrmExperimentStep,
+} from '../../../shared/demoData/crmExperiment';
+import {
+  clearCrmMockCache,
+  loadCrmTarget,
+  prefetchCrmTarget,
+  type CrmMockApiResult,
+} from '../../../shared/mockApi/crmMockApi';
+
+export const demoPredictorActionIds = definePredictorActionIds(crmTargetIds);
 
 export type DemoPredictorActionId = (typeof demoPredictorActionIds)[number];
 export type DemoPredictorSessionStatus = 'idle' | 'running' | 'finished';
+export type DemoPredictorExperimentStatus = 'idle' | 'running' | 'finished';
 
 export type DemoPredictorRuntimeConfig = {
   defaultStrategy: 'hybrid-neural';
@@ -70,7 +80,7 @@ const KINEMATIC_GATE = {
 
 export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
   defaultStrategy: 'hybrid-neural',
-  candidateCount: 6,
+  candidateCount: 8,
   intentMinConfidence: 0.6,
   behavior: {
     throttleMs: 70,
@@ -81,55 +91,11 @@ export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
     kinematicGate: KINEMATIC_GATE,
   },
 };
-export const DEMO_CATALOG_REQUESTS: Record<
-  DemoPredictorActionId,
-  {
-    title: string;
-    description: string;
-    url: string;
-  }
-> = {
-  'catalog-open-1': {
-    title: 'Список клиентов',
-    description: 'Стартовый экран CRM, откуда обычно открывают нужную карточку клиента.',
-    url: 'https://jsonplaceholder.typicode.com/users',
-  },
-  'catalog-open-2': {
-    title: 'Профиль Ивана Петрова',
-    description: 'Частый следующий шаг после списка клиентов: открыть детальную карточку Ивана.',
-    url: 'https://jsonplaceholder.typicode.com/users/1',
-  },
-  'catalog-open-3': {
-    title: 'Заказы Ивана',
-    description: 'После профиля Ивана менеджер обычно переходит к его заказам.',
-    url: 'https://jsonplaceholder.typicode.com/posts?userId=1',
-  },
-  'catalog-open-4': {
-    title: 'Профиль Марии Соколовой',
-    description: 'Альтернативная ветка сценария: открыть карточку Марии из общего списка.',
-    url: 'https://jsonplaceholder.typicode.com/users/2',
-  },
-  'catalog-open-5': {
-    title: 'Задачи Марии',
-    description: 'После карточки Марии логично перейти к её задачам и напоминаниям.',
-    url: 'https://jsonplaceholder.typicode.com/todos?userId=2',
-  },
-  'catalog-open-6': {
-    title: 'Отчёт по клиентам',
-    description: 'Финальный экран сценария: сводка после просмотра карточек клиентов.',
-    url: 'https://jsonplaceholder.typicode.com/posts?_limit=12',
-  },
-};
 
-type DemoMeasuredRequest = {
-  url: string;
-  ok: boolean;
-  statusCode: number | null;
-  durationMs: number;
-  sizeBytes: number;
-  summary: string;
-  completedAt: number;
-};
+export const DEMO_CRM_RESOURCES: Record<DemoPredictorActionId, CrmResource> =
+  crmResources;
+
+export const DEMO_CATALOG_REQUESTS = DEMO_CRM_RESOURCES;
 
 type DemoPrefetchEntry = {
   targetId: DemoPredictorActionId;
@@ -139,9 +105,8 @@ type DemoPrefetchEntry = {
   completedAt: number | null;
   durationMs: number | null;
   summary: string | null;
-  promise: Promise<DemoMeasuredRequest>;
+  promise: Promise<CrmMockApiResult>;
 };
-
 
 export type DemoPrefetchStats = {
   requestsStarted: number;
@@ -152,6 +117,7 @@ export type DemoPrefetchStats = {
   pending: number;
   precision: number;
   recall: number;
+  f1: number;
   totalBaselineWaitMs: number;
   totalActualWaitMs: number;
   totalSavedWaitMs: number;
@@ -186,6 +152,17 @@ export type DemoPredictorClickLogItem = {
   wastedPrefetches: number;
 };
 
+export type DemoPredictorExperimentState = {
+  status: DemoPredictorExperimentStatus;
+  strategy: PredictorStrategy | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  currentStepIndex: number;
+  completedSteps: number;
+  totalSteps: number;
+  currentStep: CrmExperimentStep | null;
+};
+
 export type DemoPredictorRuntimeValue = {
   config: DemoPredictorRuntimeConfig;
   sessionStatus: DemoPredictorSessionStatus;
@@ -195,11 +172,17 @@ export type DemoPredictorRuntimeValue = {
   prefetchedAtByTargetId: Partial<Record<DemoPredictorActionId, number>>;
   recentClicks: DemoPredictorClickLogItem[];
   prefetchStats: DemoPrefetchStats;
+  experiment: DemoPredictorExperimentState;
   startSession: () => void;
   finishSession: () => void;
   resetSession: () => void;
+  startExperiment: (strategy: PredictorStrategy) => void;
+  completeExperimentStep: (targetId: DemoPredictorActionId) => void;
   markIntent: (context: PredictorIntentContext<DemoPredictorActionId>) => void;
-  markOpen: (targetId: DemoPredictorActionId, result: PredictorActionResult) => void;
+  markOpen: (
+    targetId: DemoPredictorActionId,
+    result: PredictorActionResult,
+  ) => Promise<void>;
   earlySignalKinematicFilterEnabled: boolean;
   setEarlySignalKinematicFilterEnabled: (enabled: boolean) => void;
 };
@@ -210,15 +193,13 @@ const {
   usePredictorAction,
 } = createPredictorContext<DemoPredictorActionId>();
 
-const DemoPredictorRuntimeContext = createContext<DemoPredictorRuntimeValue | null>(null);
+const DemoPredictorRuntimeContext =
+  createContext<DemoPredictorRuntimeValue | null>(null);
 
 const MAX_CLICK_LOG = 24;
 
 const capList = <T,>(items: T[], limit: number) =>
   items.length > limit ? items.slice(items.length - limit) : items;
-
-const nowMs = () => globalThis.performance?.now() ?? Date.now();
-
 
 const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   requestsStarted: 0,
@@ -229,6 +210,7 @@ const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   pending: 0,
   precision: 0,
   recall: 0,
+  f1: 0,
   totalBaselineWaitMs: 0,
   totalActualWaitMs: 0,
   totalSavedWaitMs: 0,
@@ -237,91 +219,55 @@ const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   avgSavedWaitMs: null,
 });
 
+const createIdleExperimentState = (): DemoPredictorExperimentState => ({
+  status: 'idle',
+  strategy: null,
+  startedAt: null,
+  finishedAt: null,
+  currentStepIndex: 0,
+  completedSteps: 0,
+  totalSteps: crmExperimentSteps.length,
+  currentStep: crmExperimentSteps[0] ?? null,
+});
+
 const finalizePrefetchStats = (
   stats: Omit<
     DemoPrefetchStats,
-    'pending' | 'precision' | 'recall' | 'avgBaselineWaitMs' | 'avgActualWaitMs' | 'avgSavedWaitMs'
+    | 'pending'
+    | 'precision'
+    | 'recall'
+    | 'f1'
+    | 'avgBaselineWaitMs'
+    | 'avgActualWaitMs'
+    | 'avgSavedWaitMs'
   >,
 ): DemoPrefetchStats => {
   const precision = stats.tp + stats.fp > 0 ? stats.tp / (stats.tp + stats.fp) : 0;
   const recall = stats.totalClicks > 0 ? stats.tp / stats.totalClicks : 0;
+  const f1 =
+    precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
   const pending = Math.max(0, stats.requestsStarted - stats.tp - stats.fp);
-  const avgBaselineWaitMs = stats.totalClicks > 0 ? stats.totalBaselineWaitMs / stats.totalClicks : null;
-  const avgActualWaitMs = stats.totalClicks > 0 ? stats.totalActualWaitMs / stats.totalClicks : null;
-  const avgSavedWaitMs = stats.totalClicks > 0 ? stats.totalSavedWaitMs / stats.totalClicks : null;
+  const avgBaselineWaitMs =
+    stats.totalClicks > 0 ? stats.totalBaselineWaitMs / stats.totalClicks : null;
+  const avgActualWaitMs =
+    stats.totalClicks > 0 ? stats.totalActualWaitMs / stats.totalClicks : null;
+  const avgSavedWaitMs =
+    stats.totalClicks > 0 ? stats.totalSavedWaitMs / stats.totalClicks : null;
 
   return {
     ...stats,
     pending,
     precision,
     recall,
+    f1,
     avgBaselineWaitMs,
     avgActualWaitMs,
     avgSavedWaitMs,
   };
 };
 
-const describePayload = (payload: unknown) => {
-  if (Array.isArray(payload)) {
-    return `${payload.length} записей`;
-  }
-
-  if (payload && typeof payload === 'object') {
-    const record = payload as Record<string, unknown>;
-    if (typeof record.name === 'string' && record.name) {
-      return record.name;
-    }
-    if (typeof record.title === 'string' && record.title) {
-      return record.title;
-    }
-    return '1 объект';
-  }
-
-  if (typeof payload === 'string') {
-    return payload.slice(0, 80);
-  }
-
-  return 'нет данных';
-};
-
-const fetchDemoResource = async (targetId: DemoPredictorActionId): Promise<DemoMeasuredRequest> => {
-  const url = DEMO_CATALOG_REQUESTS[targetId].url;
-  const startedAt = nowMs();
-
-  try {
-    const response = await fetch(url, { cache: 'no-store' });
-    const text = await response.text();
-    const finishedAt = nowMs();
-
-    let payload: unknown = text;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = text;
-    }
-
-    return {
-      url,
-      ok: response.ok,
-      statusCode: response.status,
-      durationMs: Math.max(0, Math.round(finishedAt - startedAt)),
-      sizeBytes: text.length,
-      summary: describePayload(payload),
-      completedAt: Date.now(),
-    };
-  } catch (error) {
-    const finishedAt = nowMs();
-    return {
-      url,
-      ok: false,
-      statusCode: null,
-      durationMs: Math.max(0, Math.round(finishedAt - startedAt)),
-      sizeBytes: 0,
-      summary: `ошибка: ${error instanceof Error ? error.message : 'неизвестно'}`,
-      completedAt: Date.now(),
-    };
-  }
-};
+const toDemoTargetId = (targetId: CrmTargetId) =>
+  targetId as DemoPredictorActionId;
 
 export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [sessionStatus, setSessionStatus] =
@@ -337,13 +283,18 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [prefetchStats, setPrefetchStats] = useState<DemoPrefetchStats>(
     createEmptyPrefetchStats(),
   );
+  const [experiment, setExperiment] = useState<DemoPredictorExperimentState>(
+    createIdleExperimentState(),
+  );
   const [
     earlySignalKinematicFilterEnabled,
     setEarlySignalKinematicFilterEnabled,
   ] = useState(DEMO_PREDICTOR_CONFIG.behavior.earlySignalKinematicFilter);
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
-  const prefetchEntriesRef = useRef(new Map<DemoPredictorActionId, DemoPrefetchEntry>());
+  const prefetchEntriesRef = useRef(
+    new Map<DemoPredictorActionId, DemoPrefetchEntry>(),
+  );
 
   useEffect(() => {
     sessionStatusRef.current = sessionStatus;
@@ -370,6 +321,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     alarmMinConfidence: predictorConfig.intentMinConfidence,
     candidateCount: predictorConfig.candidateCount,
     history: {
+      storageKey: 'demo-crm-predictor-history',
       maxSequenceLength: 5,
       maxTargetCount: demoPredictorActionIds.length + 2,
       learningRate: 0.01,
@@ -379,10 +331,32 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     },
     behavior: predictorConfig.behavior,
   });
+  const clearBehaviorBuffer = predictor.clear;
+  const predictorRunning = predictor.running;
+
+  useEffect(() => {
+    if (!predictorRunning || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const handleScroll = () => {
+      clearBehaviorBuffer();
+    };
+
+    window.addEventListener('scroll', handleScroll, {
+      passive: true,
+      capture: true,
+    });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll, { capture: true });
+    };
+  }, [clearBehaviorBuffer, predictorRunning]);
 
   const clearPrefetchEntries = useCallback((trackAsWaste: boolean) => {
     const pendingEntries = Array.from(prefetchEntriesRef.current.values());
     prefetchEntriesRef.current.clear();
+    clearCrmMockCache();
 
     if (!trackAsWaste || !pendingEntries.length) {
       return;
@@ -401,122 +375,109 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     });
   }, []);
 
-  const markIntent = useCallback((intentContext: PredictorIntentContext<DemoPredictorActionId>) => {
-    if (sessionStatusRef.current !== 'running') return;
+  const markIntent = useCallback(
+    (intentContext: PredictorIntentContext<DemoPredictorActionId>) => {
+      if (sessionStatusRef.current !== 'running') return;
 
-    const targetId = intentContext.targetId;
-    const existingEntry = prefetchEntriesRef.current.get(targetId);
-    if (existingEntry) {
-      return;
-    }
-
-
-    setPrefetchedAtByTargetId((current) => ({
-      ...current,
-      [targetId]: Date.now(),
-    }));
-
-    const triggeredAt = Date.now();
-    const requestPromise = fetchDemoResource(targetId);
-    const entry: DemoPrefetchEntry = {
-      targetId,
-      url: DEMO_CATALOG_REQUESTS[targetId].url,
-      triggeredAt,
-      status: 'loading',
-      completedAt: null,
-      durationMs: null,
-      summary: null,
-      promise: requestPromise,
-    };
-
-    prefetchEntriesRef.current.set(targetId, entry);
-    setPrefetchStats((current) =>
-      finalizePrefetchStats({
-        ...current,
-        requestsStarted: current.requestsStarted + 1,
-      }),
-    );
-
-    console.info('[prefetch] trigger fired', {
-      targetId,
-      url: entry.url,
-      triggeredAt,
-      source: intentContext.prediction.source,
-      confidence: intentContext.confidence,
-    });
-
-    void requestPromise.then((measurement) => {
-      const activeEntry = prefetchEntriesRef.current.get(targetId);
-      if (activeEntry !== entry) {
+      const targetId = intentContext.targetId;
+      const existingEntry = prefetchEntriesRef.current.get(targetId);
+      if (existingEntry) {
         return;
       }
 
-      activeEntry.status = measurement.ok ? 'ready' : 'error';
-      activeEntry.completedAt = measurement.completedAt;
-      activeEntry.durationMs = measurement.durationMs;
-      activeEntry.summary = measurement.summary;
+      setPrefetchedAtByTargetId((current) => ({
+        ...current,
+        [targetId]: Date.now(),
+      }));
 
-      console.info('[prefetch] request finished', {
+      const triggeredAt = Date.now();
+      const requestPromise = prefetchCrmTarget(targetId);
+      const entry: DemoPrefetchEntry = {
         targetId,
-        url: measurement.url,
-        ok: measurement.ok,
-        statusCode: measurement.statusCode,
-        durationMs: measurement.durationMs,
-        summary: measurement.summary,
-      });
-    });
-  }, [predictor]);
+        url: DEMO_CRM_RESOURCES[targetId].url,
+        triggeredAt,
+        status: 'loading',
+        completedAt: null,
+        durationMs: null,
+        summary: null,
+        promise: requestPromise,
+      };
 
-  const markOpen = useCallback((targetId: DemoPredictorActionId, result: PredictorActionResult) => {
-    const shouldTrack = sessionStatusRef.current === 'running';
-    const clickTime = Date.now();
-    const triggerOutcome = result.outcomes.find(
-      (outcome) => outcome.type === 'TP' || outcome.type === 'FP',
-    );
-    const hadSignal = Boolean(triggerOutcome);
-    const leadMs =
-      triggerOutcome?.type === 'TP'
-        ? triggerOutcome.leadTimeMs ?? null
-        : typeof triggerOutcome?.tAlarm === 'number' &&
-          typeof triggerOutcome?.tClick === 'number'
-          ? triggerOutcome.tClick - triggerOutcome.tAlarm
-          : null;
-
-    setOpenedTargetId(targetId);
-
-    if (!shouldTrack) return;
-
-    void (async () => {
-      const clickStartedAt = nowMs();
-      const entriesBeforeClick = Array.from(prefetchEntriesRef.current.values());
-      const matchingEntry = prefetchEntriesRef.current.get(targetId) ?? null;
-      const wasReadyBeforeClick = Boolean(
-        matchingEntry &&
-        matchingEntry.status === 'ready' &&
-        typeof matchingEntry.completedAt === 'number' &&
-        matchingEntry.completedAt <= clickTime,
+      prefetchEntriesRef.current.set(targetId, entry);
+      setPrefetchStats((current) =>
+        finalizePrefetchStats({
+          ...current,
+          requestsStarted: current.requestsStarted + 1,
+        }),
       );
 
-      let request = matchingEntry ? await matchingEntry.promise : await fetchDemoResource(targetId);
-      let usedPrefetch = Boolean(matchingEntry) && request.ok;
-      let baselineWaitMs = request.durationMs;
-      let actualWaitMs = usedPrefetch
-        ? wasReadyBeforeClick
-          ? 0
-          : Math.max(0, Math.round(nowMs() - clickStartedAt))
-        : request.durationMs;
+      console.info('[prefetch] trigger fired', {
+        targetId,
+        url: entry.url,
+        triggeredAt,
+        source: intentContext.prediction.source,
+        confidence: intentContext.confidence,
+      });
 
-      if (matchingEntry && !request.ok) {
-        request = await fetchDemoResource(targetId);
-        usedPrefetch = false;
-        baselineWaitMs = request.durationMs;
-        actualWaitMs = request.durationMs;
+      void requestPromise.then((measurement) => {
+        const activeEntry = prefetchEntriesRef.current.get(targetId);
+        if (activeEntry !== entry) {
+          return;
+        }
+
+        activeEntry.status = measurement.ok ? 'ready' : 'error';
+        activeEntry.completedAt = measurement.completedAt;
+        activeEntry.durationMs = measurement.durationMs;
+        activeEntry.summary = measurement.summary;
+
+        console.info('[prefetch] request finished', {
+          targetId,
+          url: measurement.url,
+          ok: measurement.ok,
+          statusCode: measurement.statusCode,
+          durationMs: measurement.durationMs,
+          summary: measurement.summary,
+        });
+      });
+    },
+    [],
+  );
+
+  const markOpen = useCallback(
+    async (targetId: DemoPredictorActionId, result: PredictorActionResult) => {
+      const shouldTrack = sessionStatusRef.current === 'running';
+      const clickTime = Date.now();
+      const triggerOutcome = result.outcomes.find(
+        (outcome) => outcome.type === 'TP' || outcome.type === 'FP',
+      );
+      const hadSignal = Boolean(triggerOutcome);
+      const leadMs =
+        triggerOutcome?.type === 'TP'
+          ? triggerOutcome.leadTimeMs ?? null
+          : typeof triggerOutcome?.tAlarm === 'number' &&
+              typeof triggerOutcome?.tClick === 'number'
+            ? triggerOutcome.tClick - triggerOutcome.tAlarm
+            : null;
+
+      setOpenedTargetId(targetId);
+
+      if (!shouldTrack) {
+        await loadCrmTarget(targetId);
+        clearCrmMockCache();
+        return;
       }
 
+      const entriesBeforeClick = Array.from(prefetchEntriesRef.current.values());
+      const matchingEntry = prefetchEntriesRef.current.get(targetId) ?? null;
+      const request = await loadCrmTarget(targetId);
+      const usedPrefetch = Boolean(matchingEntry) && request.fromPrefetch && request.ok;
       const wastedPrefetches = entriesBeforeClick.length - (usedPrefetch ? 1 : 0);
+      const baselineWaitMs = request.baselineWaitMs;
+      const actualWaitMs = request.actualWaitMs;
       const savedWaitMs = Math.max(0, baselineWaitMs - actualWaitMs);
 
       prefetchEntriesRef.current.clear();
+      clearCrmMockCache();
 
       setRecentClicks((current) =>
         capList(
@@ -577,12 +538,14 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         predictionTarget: result.prediction.predictedTargetId,
         predictionConfidence: result.prediction.confidence,
       });
-    })();
-  }, []);
+    },
+    [],
+  );
 
   const startSession = useCallback(() => {
     predictor.stop();
     predictor.reset();
+    clearCrmMockCache();
     prefetchEntriesRef.current.clear();
     predictor.start();
     setSessionStatus('running');
@@ -592,18 +555,31 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
     setPrefetchStats(createEmptyPrefetchStats());
+    setExperiment(createIdleExperimentState());
   }, [predictor]);
 
   const finishSession = useCallback(() => {
     clearPrefetchEntries(true);
     predictor.stop();
     setSessionStatus((current) => (current === 'idle' ? 'idle' : 'finished'));
-    setFinishedAt(Date.now());
+    const finishedAtValue = Date.now();
+    setFinishedAt(finishedAtValue);
+    setExperiment((current) =>
+      current.status === 'running'
+        ? {
+            ...current,
+            status: 'finished',
+            finishedAt: finishedAtValue,
+            currentStep: null,
+          }
+        : current,
+    );
   }, [clearPrefetchEntries, predictor]);
 
   const resetSession = useCallback(() => {
     predictor.stop();
     predictor.reset();
+    clearCrmMockCache();
     prefetchEntriesRef.current.clear();
     setSessionStatus('idle');
     setStartedAt(null);
@@ -612,7 +588,83 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
     setPrefetchStats(createEmptyPrefetchStats());
+    setExperiment(createIdleExperimentState());
   }, [predictor]);
+
+  const startExperiment = useCallback(
+    (strategy: PredictorStrategy) => {
+      const startedAtValue = Date.now();
+
+      predictor.stop();
+      predictor.setStrategy(strategy);
+      predictor.reset();
+      clearCrmMockCache();
+      prefetchEntriesRef.current.clear();
+      predictor.start();
+
+      setSessionStatus('running');
+      setStartedAt(startedAtValue);
+      setFinishedAt(null);
+      setOpenedTargetId(null);
+      setPrefetchedAtByTargetId({});
+      setRecentClicks([]);
+      setPrefetchStats(createEmptyPrefetchStats());
+      setExperiment({
+        status: 'running',
+        strategy,
+        startedAt: startedAtValue,
+        finishedAt: null,
+        currentStepIndex: 0,
+        completedSteps: 0,
+        totalSteps: crmExperimentSteps.length,
+        currentStep: crmExperimentSteps[0] ?? null,
+      });
+    },
+    [predictor],
+  );
+
+  const completeExperimentStep = useCallback(
+    (targetId: DemoPredictorActionId) => {
+      setExperiment((current) => {
+        if (current.status !== 'running') {
+          return current;
+        }
+
+        if (current.currentStep?.targetId !== targetId) {
+          return current;
+        }
+
+        const completedSteps = current.completedSteps + 1;
+        const currentStepIndex = current.currentStepIndex + 1;
+        const currentStep = crmExperimentSteps[currentStepIndex] ?? null;
+
+        if (!currentStep) {
+          const finishedAtValue = Date.now();
+          clearPrefetchEntries(true);
+          predictor.stop();
+          setSessionStatus('finished');
+          setFinishedAt(finishedAtValue);
+
+          return {
+            ...current,
+            status: 'finished',
+            finishedAt: finishedAtValue,
+            completedSteps,
+            currentStepIndex,
+            currentStep: null,
+          };
+        }
+
+        return {
+          ...current,
+          completedSteps,
+          currentStepIndex,
+          currentStep,
+        };
+      });
+    },
+    [clearPrefetchEntries, predictor],
+  );
 
   const runtimeValue = useMemo<DemoPredictorRuntimeValue>(
     () => ({
@@ -626,9 +678,12 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       prefetchedAtByTargetId,
       recentClicks,
       prefetchStats,
+      experiment,
       startSession,
       finishSession,
       resetSession,
+      startExperiment,
+      completeExperimentStep,
       markIntent,
       markOpen,
     }),
@@ -642,11 +697,14 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       predictorConfig,
       prefetchedAtByTargetId,
       prefetchStats,
+      experiment,
       recentClicks,
       resetSession,
       sessionStatus,
+      startExperiment,
       startSession,
       startedAt,
+      completeExperimentStep,
     ],
   );
 
@@ -670,3 +728,5 @@ export const useDemoPredictorRuntime = () => {
   }
   return value;
 };
+
+export const asDemoPredictorActionId = toDemoTargetId;

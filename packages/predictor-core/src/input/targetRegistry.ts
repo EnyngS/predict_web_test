@@ -5,8 +5,6 @@ export type TargetNode = {
 };
 
 type WindowLike = {
-  addEventListener?: (type: string, listener: () => void) => void;
-  removeEventListener?: (type: string, listener: () => void) => void;
   innerWidth?: number;
   innerHeight?: number;
 };
@@ -25,19 +23,21 @@ const toRectLike = (rect: RectLike): RectLike => ({
   height: rect.height,
 });
 
+const isVisibleInViewport = (
+  rect: RectLike,
+  viewportWidth: number,
+  viewportHeight: number,
+) =>
+  rect.width > 0 &&
+  rect.height > 0 &&
+  rect.right >= 0 &&
+  rect.bottom >= 0 &&
+  rect.left <= viewportWidth &&
+  rect.top <= viewportHeight;
+
 export class TargetRegistry {
   private readonly elements = new Map<string, TargetNode>();
   private layouts: TargetLayout[] = [];
-  private stopResizeTracking?: () => void;
-
-  constructor() {
-    const win = getWindow();
-    if (win?.addEventListener && win?.removeEventListener) {
-      const onResize = () => this.computeLayouts();
-      win.addEventListener('resize', onResize);
-      this.stopResizeTracking = () => win.removeEventListener?.('resize', onResize);
-    }
-  }
 
   setTargetNode(targetId: string, node: TargetNode | null) {
     if (node) {
@@ -50,7 +50,7 @@ export class TargetRegistry {
   }
 
   getLayout() {
-    return this.layouts.length ? this.layouts : this.computeLayouts();
+    return this.computeLayouts();
   }
 
   clear() {
@@ -59,8 +59,6 @@ export class TargetRegistry {
   }
 
   destroy() {
-    this.stopResizeTracking?.();
-    this.stopResizeTracking = undefined;
     this.clear();
   }
 
@@ -69,9 +67,14 @@ export class TargetRegistry {
     const win = getWindow();
     const width = win?.innerWidth || 1;
     const height = win?.innerHeight || 1;
+    const canFilterViewport = Boolean(win?.innerWidth && win.innerHeight);
 
     this.elements.forEach((element, id) => {
       const rect = element.getBoundingClientRect();
+      if (canFilterViewport && !isVisibleInViewport(rect, width, height)) {
+        return;
+      }
+
       layouts.push({
         id,
         rect: toRectLike(rect),

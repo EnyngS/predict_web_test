@@ -1,12 +1,20 @@
-﻿import { NavLink, Stack } from '@mantine/core';
-import { IconGridDots, IconHome2, IconSettings } from '@tabler/icons-react';
+import { NavLink, Stack } from '@mantine/core';
+import { IconActivity, IconBriefcase, IconTargetArrow } from '@tabler/icons-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const links = [
-  { label: 'Главная', to: '/', icon: IconHome2 },
-  { label: 'Каталог', to: '/catalog', icon: IconGridDots },
-  { label: 'Настройки', to: '/settings', icon: IconSettings },
+  { label: 'CRM', to: '/crm', icon: IconBriefcase },
+  { label: 'Диагностика', to: '/debug', icon: IconActivity },
+  { label: 'Цели', to: '/debug/targets', icon: IconTargetArrow },
 ];
+
+const isActivePath = (pathname: string, to: string) => {
+  if (to === '/debug') {
+    return pathname === '/debug';
+  }
+
+  return pathname === to || pathname.startsWith(`${to}/`);
+};
 
 const Sidebar = () => {
   const location = useLocation();
@@ -19,7 +27,7 @@ const Sidebar = () => {
           component={Link}
           to={link.to}
           label={link.label}
-          active={location.pathname === link.to}
+          active={isActivePath(location.pathname, link.to)}
           leftSection={<link.icon size={16} />}
         />
       ))}
