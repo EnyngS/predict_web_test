@@ -86,7 +86,7 @@ export const usePredictor = <ActionId extends string = string>(
   options: UsePredictorOptions<ActionId> = {},
 ): PredictorHandle<ActionId> => {
   const {
-    strategy: strategyProp = 'hybrid-neural',
+    strategy: strategyProp = 'mouse',
     autoStart = true,
     actions,
     onPrediction,
@@ -103,16 +103,6 @@ export const usePredictor = <ActionId extends string = string>(
     [
       options.behavior?.clickPredictionLeadMs,
       options.behavior?.eventSource,
-      options.behavior?.earlySignalKinematicFilter,
-      options.behavior?.kinematicGate?.enabled,
-      options.behavior?.kinematicGate?.windowMs,
-      options.behavior?.kinematicGate?.minMoveEvents,
-      options.behavior?.kinematicGate?.minAlignment,
-      options.behavior?.kinematicGate?.minClosing,
-      options.behavior?.kinematicGate?.minScore,
-      options.behavior?.kinematicGate?.minBallisticSpeed,
-      options.behavior?.kinematicGate?.minDecelerationSpeed,
-      options.behavior?.kinematicGate?.nearTargetDistance,
       options.behavior?.predictionIntervalMs,
       options.behavior?.sampleWindowMs,
       options.behavior?.throttleMs,

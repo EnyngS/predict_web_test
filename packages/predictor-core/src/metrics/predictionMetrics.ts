@@ -18,9 +18,6 @@ export interface PredictorRuntimeMetrics {
   ticks: number;
   click: ClickMetrics;
   alarm: AlarmMetrics;
-  intent: {
-    gatedOff: number;
-  };
   history: {
     overrides: number;
     totalTicks: number;
@@ -70,6 +67,5 @@ export const createEmptyPredictorRuntimeMetrics = (): PredictorRuntimeMetrics =>
   ticks: 0,
   click: computeClickMetrics([]),
   alarm: computeAlarmMetrics([]),
-  intent: { gatedOff: 0 },
   history: { overrides: 0, totalTicks: 0, overrideRate: 0 },
 });

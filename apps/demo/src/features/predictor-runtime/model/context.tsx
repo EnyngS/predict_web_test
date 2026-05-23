@@ -27,6 +27,7 @@ import {
 } from '../../../shared/demoData/crmData';
 import {
   buildExperimentSteps,
+  buildShuffledExperimentSteps,
   buildWarmupTargetIds,
   crmExperimentScenarios,
   type CrmExperimentRunStep,
@@ -45,7 +46,7 @@ export type DemoPredictorSessionStatus = 'idle' | 'running' | 'finished';
 export type DemoPredictorExperimentStatus = 'idle' | 'running' | 'finished';
 
 export type DemoPredictorRuntimeConfig = {
-  defaultStrategy: 'hybrid-neural';
+  defaultStrategy: 'mouse';
   candidateCount: number;
   intentMinConfidence: number;
   behavior: {
@@ -53,35 +54,11 @@ export type DemoPredictorRuntimeConfig = {
     sampleWindowMs: number;
     predictionIntervalMs: number;
     clickPredictionLeadMs: number;
-    earlySignalKinematicFilter: boolean;
-    kinematicGate: {
-      enabled: boolean;
-      windowMs: number;
-      minMoveEvents: number;
-      minAlignment: number;
-      minClosing: number;
-      minScore: number;
-      minBallisticSpeed: number;
-      minDecelerationSpeed: number;
-      nearTargetDistance: number;
-    };
   };
 };
 
-const KINEMATIC_GATE = {
-  enabled: false,
-  windowMs: 550,
-  minMoveEvents: 2,
-  minAlignment: 0.45,
-  minClosing: 0.04,
-  minScore: 0.48,
-  minBallisticSpeed: 0.08,
-  minDecelerationSpeed: 0.02,
-  nearTargetDistance: 0.07,
-};
-
 export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
-  defaultStrategy: 'hybrid-neural',
+  defaultStrategy: 'mouse',
   candidateCount: 8,
   intentMinConfidence: 0.6,
   behavior: {
@@ -89,8 +66,6 @@ export const DEMO_PREDICTOR_CONFIG: DemoPredictorRuntimeConfig = {
     sampleWindowMs: 1000,
     predictionIntervalMs: 200,
     clickPredictionLeadMs: 0,
-    earlySignalKinematicFilter: false,
-    kinematicGate: KINEMATIC_GATE,
   },
 };
 
@@ -237,8 +212,6 @@ export type DemoPredictorRuntimeValue = {
     targetId: DemoPredictorActionId,
     result: PredictorActionResult,
   ) => Promise<void>;
-  earlySignalKinematicFilterEnabled: boolean;
-  setEarlySignalKinematicFilterEnabled: (enabled: boolean) => void;
   historyTrainingEnabled: boolean;
   setHistoryTrainingEnabled: (enabled: boolean) => void;
 };
@@ -430,10 +403,6 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [historyWarmupStatus, setHistoryWarmupStatus] = useState<
     'idle' | 'running' | 'finished'
   >('idle');
-  const [
-    earlySignalKinematicFilterEnabled,
-    setEarlySignalKinematicFilterEnabled,
-  ] = useState(DEMO_PREDICTOR_CONFIG.behavior.earlySignalKinematicFilter);
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
   const prefetchStatsRef = useRef<DemoPrefetchStats>(createEmptyPrefetchStats());
@@ -505,20 +474,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     [],
   );
 
-  const predictorConfig = useMemo<DemoPredictorRuntimeConfig>(
-    () => ({
-      ...DEMO_PREDICTOR_CONFIG,
-      behavior: {
-        ...DEMO_PREDICTOR_CONFIG.behavior,
-        earlySignalKinematicFilter: earlySignalKinematicFilterEnabled,
-        kinematicGate: {
-          ...DEMO_PREDICTOR_CONFIG.behavior.kinematicGate,
-          enabled: earlySignalKinematicFilterEnabled,
-        },
-      },
-    }),
-    [earlySignalKinematicFilterEnabled],
-  );
+  const predictorConfig = DEMO_PREDICTOR_CONFIG;
 
   const predictor = usePredictor<DemoPredictorActionId>({
     strategy: predictorConfig.defaultStrategy,
@@ -903,7 +859,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const startExperiment = useCallback(
     (strategy: PredictorStrategy) => {
       const startedAtValue = Date.now();
-      const steps = buildExperimentSteps(crmExperimentScenarios);
+      const steps = buildShuffledExperimentSteps(crmExperimentScenarios);
 
       predictor.stop();
       predictor.setStrategy(strategy);
@@ -1005,8 +961,6 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const runtimeValue = useMemo<DemoPredictorRuntimeValue>(
     () => ({
       config: predictorConfig,
-      earlySignalKinematicFilterEnabled,
-      setEarlySignalKinematicFilterEnabled,
       historyTrainingEnabled: predictor.historyTrainingEnabled,
       setHistoryTrainingEnabled: predictor.setHistoryTrainingEnabled,
       sessionStatus,
@@ -1034,7 +988,6 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     [
       finishSession,
       finishedAt,
-      earlySignalKinematicFilterEnabled,
       deleteExperimentResult,
       experimentResults,
       warmupRepeats,

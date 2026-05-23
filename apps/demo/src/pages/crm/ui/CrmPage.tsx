@@ -29,7 +29,7 @@ export const CrmPage = ({ title, description, children }: CrmPageProps) => {
             leftSection={<IconHome2 size={16} />}
             rightSection={null}
           >
-            На главную
+            На главную CRM
           </CrmNavButton>
         </Group>
       ) : null}

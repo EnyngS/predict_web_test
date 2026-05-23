@@ -134,6 +134,10 @@ const shuffleArray = <T,>(items: T[]) => {
   return result;
 };
 
+export const buildShuffledExperimentSteps = (
+  scenarios: CrmExperimentScenario[] = crmExperimentScenarios,
+) => buildExperimentSteps(shuffleArray(scenarios));
+
 export const buildWarmupTargetIds = (
   scenarios: CrmExperimentScenario[] = crmExperimentScenarios,
   repeats = 3,

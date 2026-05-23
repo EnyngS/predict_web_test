@@ -33,7 +33,12 @@ type ExperimentResultColumn = Exclude<
   'id' | 'learning'
 >;
 
-const csvColumns = [
+type CsvExperimentResultColumn = Exclude<
+  ExperimentResultColumn,
+  'time' | 'threshold'
+>;
+
+const tableColumns = [
   'time',
   'strategy',
   'threshold',
@@ -53,24 +58,42 @@ const csvColumns = [
   'totalSavedMs',
 ] as const satisfies ReadonlyArray<ExperimentResultColumn>;
 
+const csvColumns = [
+  'strategy',
+  'stepsTotal',
+  'clicksTotal',
+  'prefetchTotal',
+  'TP',
+  'FP',
+  'FN',
+  'precision',
+  'recall',
+  'f1',
+  'avgLeadTimeMs',
+  'avgWaitWithoutPrefetchMs',
+  'avgActualWaitMs',
+  'avgSavedMs',
+  'totalSavedMs',
+] as const satisfies ReadonlyArray<CsvExperimentResultColumn>;
+
 const columnLabels: Record<ExperimentResultColumn, string> = {
-  time: 'Время',
-  strategy: 'Стратегия',
-  threshold: 'Порог',
-  stepsTotal: 'Шагов',
-  clicksTotal: 'Кликов',
-  prefetchTotal: 'Prefetch',
-  TP: 'TP',
-  FP: 'FP',
-  FN: 'FN',
-  precision: 'Precision',
-  recall: 'Recall',
-  f1: 'F1',
-  avgLeadTimeMs: 'Средний lead',
-  avgWaitWithoutPrefetchMs: 'Ожидание без prefetch',
-  avgActualWaitMs: 'Факт. ожидание',
-  avgSavedMs: 'Средняя экономия',
-  totalSavedMs: 'Скрыто всего',
+  time: 'Время прогона',
+  strategy: 'Режим прогнозирования',
+  threshold: 'Порог уверенности',
+  stepsTotal: 'Число шагов сценария',
+  clicksTotal: 'Число фактических кликов',
+  prefetchTotal: 'Число ранних prefetch',
+  TP: 'Полезные prefetch',
+  FP: 'Лишние prefetch',
+  FN: 'Клики без prefetch',
+  precision: 'Точность, %',
+  recall: 'Полнота, %',
+  f1: 'F1-мера, %',
+  avgLeadTimeMs: 'Среднее время опережения, мс',
+  avgWaitWithoutPrefetchMs: 'Среднее ожидание без prefetch, мс',
+  avgActualWaitMs: 'Среднее фактическое ожидание, мс',
+  avgSavedMs: 'Средний выигрыш времени, мс',
+  totalSavedMs: 'Суммарный выигрыш времени, мс',
 };
 
 const percentageColumns = new Set<ExperimentResultColumn>([
@@ -105,11 +128,11 @@ const formatContext = (context: string[]) =>
 const formatSourceLabel = (source: string) => {
   switch (source) {
     case 'mouse':
-      return 'heuristic';
+      return 'Эвристический режим';
     case 'history-neural':
-      return 'history neural';
+      return 'Исторический режим';
     case 'hybrid-neural':
-      return 'hybrid neural';
+      return 'Гибридный режим';
     default:
       return 'нет сигнала';
   }
@@ -382,9 +405,9 @@ const LearningChart = ({
 };
 
 const strategyButtons = [
-  { value: 'mouse', label: 'heuristic' },
-  { value: 'history-neural', label: 'history neural' },
-  { value: 'hybrid-neural', label: 'hybrid neural' },
+  { value: 'mouse', label: 'Эвристический режим' },
+  { value: 'history-neural', label: 'Исторический режим' },
+  { value: 'hybrid-neural', label: 'Гибридный режим' },
 ] as const;
 
 const PredictorRuntimePanel = () => {
@@ -488,11 +511,11 @@ const PredictorRuntimePanel = () => {
                 </Button>
               </Group>
 
-              <Table.ScrollContainer minWidth={1600}>
+              <Table.ScrollContainer minWidth={1900}>
                 <Table striped highlightOnHover withTableBorder withColumnBorders>
                   <Table.Thead>
                     <Table.Tr>
-                      {csvColumns.map((column) => (
+                      {tableColumns.map((column) => (
                         <Table.Th key={column}>
                           <Text size="xs">
                             {columnLabels[column]}
@@ -500,7 +523,7 @@ const PredictorRuntimePanel = () => {
                         </Table.Th>
                       ))}
                       <Table.Th>
-                        <Text size="xs">Обучение</Text>
+                        <Text size="xs">Графики обучения</Text>
                       </Table.Th>
                       <Table.Th />
                     </Table.Tr>
@@ -508,7 +531,7 @@ const PredictorRuntimePanel = () => {
                   <Table.Tbody>
                     {runtime.experimentResults.map((result) => (
                       <Table.Tr key={result.id}>
-                        {csvColumns.map((column) => (
+                        {tableColumns.map((column) => (
                           <Table.Td key={column}>
                             {formatTableValue(column, result[column])}
                           </Table.Td>
@@ -587,7 +610,6 @@ const PredictorRuntimePanel = () => {
               allowDecimal={false}
               size="xs"
               w={120}
-            // label="Повторы"
             />
             <Button
               size="xs"
@@ -604,28 +626,6 @@ const PredictorRuntimePanel = () => {
               Прогреть историю
             </Button>
           </Group>
-
-          <Card withBorder padding="sm" radius="md">
-            <Group justify="space-between" align="center">
-              <Stack gap={2}>
-                <Text fw={600} size="sm">
-                  Kinematic early-signal filter
-                </Text>
-                <Text size="xs" c="dimmed">
-                  Если включить фильтр, prefetch требует более уверенного движения
-                  мыши к цели.
-                </Text>
-              </Stack>
-              <Switch
-                checked={runtime.earlySignalKinematicFilterEnabled}
-                disabled={runtime.sessionStatus === 'running'}
-                label={runtime.earlySignalKinematicFilterEnabled ? 'on' : 'off'}
-                onChange={(event) =>
-                  runtime.setEarlySignalKinematicFilterEnabled(event.currentTarget.checked)
-                }
-              />
-            </Group>
-          </Card>
 
           <Card withBorder padding="sm" radius="md">
             <Stack gap={4}>

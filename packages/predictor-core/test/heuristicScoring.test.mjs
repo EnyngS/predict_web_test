@@ -2,29 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  PredictorController,
   buildFeaturePack,
   scoreHeuristicCandidateDetails,
 } from '../dist/index.js';
 
 const VIEWPORT_WIDTH = 1000;
 const VIEWPORT_HEIGHT = 800;
-
-const createMemoryStorage = () => {
-  const values = new Map();
-
-  return {
-    getItem(key) {
-      return values.get(key) ?? null;
-    },
-    setItem(key, value) {
-      values.set(key, value);
-    },
-    removeItem(key) {
-      values.delete(key);
-    },
-  };
-};
 
 const createRect = (left, right, top = 300, bottom = 340) => ({
   left,
@@ -177,7 +160,7 @@ test('heuristic scorer remains stable when the cursor decelerates before the but
   assert.ok(button.score > other.score);
 });
 
-test('heuristic scorer does not use lookahead or early intent when acceleration cannot be computed', async () => {
+test('heuristic scorer does not use lookahead when acceleration cannot be computed', () => {
   const layouts = [createLayout('button', 300, 340)];
   const result = scoreHeuristicCandidateDetails(
     buildPack([move(0, 150), move(100, 250)], layouts),
@@ -187,63 +170,4 @@ test('heuristic scorer does not use lookahead or early intent when acceleration 
   assert.equal(result.hasReliableMotion, false);
   assert.equal(result.isMoving, true);
   assert.equal(getCandidate(result, 'button').breakdown.lookaheadScore, 0);
-
-  let listeners;
-  let now = 0;
-  let intentCount = 0;
-  const rect = createRect(300, 340);
-  const eventSource = {
-    start(nextListeners) {
-      listeners = nextListeners;
-      return () => undefined;
-    },
-    getViewportSize() {
-      return { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT };
-    },
-    now() {
-      return now;
-    },
-  };
-  const controller = new PredictorController({
-    strategy: 'mouse',
-    autoStart: false,
-    alarmMinConfidence: 0,
-    candidateCount: 1,
-    behavior: {
-      eventSource,
-      throttleMs: 0,
-      sampleWindowMs: 1000,
-      predictionIntervalMs: 10,
-    },
-    actions: {
-      button: {
-        minConfidence: 0,
-        onIntent() {
-          intentCount += 1;
-        },
-      },
-    },
-    history: {
-      storageKey: 'heuristic-insufficient-acceleration',
-      storage: createMemoryStorage(),
-    },
-  });
-
-  controller.setTargetNode('button', {
-    getBoundingClientRect() {
-      return rect;
-    },
-  });
-  controller.start();
-  now = 0;
-  listeners.onMove({ clientX: 150, clientY: 320, timestamp: now });
-  now = 100;
-  listeners.onMove({ clientX: 250, clientY: 320, timestamp: now });
-
-  await new Promise((resolve) => {
-    setTimeout(resolve, 30);
-  });
-
-  controller.destroy();
-  assert.equal(intentCount, 0);
 });

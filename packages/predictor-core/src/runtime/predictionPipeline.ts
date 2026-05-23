@@ -185,7 +185,7 @@ const buildHistoryPrediction = (
 };
 
 export const buildEmptyPredictionSnapshot = (
-  strategy: PredictorStrategy = 'hybrid-neural',
+  strategy: PredictorStrategy = 'mouse',
 ): PredictionSnapshot => {
   const resolved = resolveStrategy(strategy);
 
@@ -210,7 +210,7 @@ export const runPredictionPipeline = (params: {
   hybrid?: HybridStrategyOptions;
   heuristic?: HeuristicStrategyOptions;
 }): PredictionSnapshot => {
-  const strategy = params.strategy ?? 'hybrid-neural';
+  const strategy = params.strategy ?? 'mouse';
   const resolved = resolveStrategy(strategy);
   const candidateTargetIds =
     params.featurePack?.candidateTargetIds.length

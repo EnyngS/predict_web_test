@@ -1,11 +1,10 @@
 import { NavLink, Stack } from '@mantine/core';
-import { IconActivity, IconBriefcase, IconTargetArrow } from '@tabler/icons-react';
+import { IconActivity, IconBriefcase } from '@tabler/icons-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const links = [
   { label: 'CRM', to: '/crm', icon: IconBriefcase },
   { label: 'Диагностика', to: '/debug', icon: IconActivity },
-  { label: 'Цели', to: '/debug/targets', icon: IconTargetArrow },
 ];
 
 const isActivePath = (pathname: string, to: string) => {

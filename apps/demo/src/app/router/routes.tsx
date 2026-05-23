@@ -4,7 +4,7 @@ import { Navigate, useRoutes } from 'react-router-dom';
 
 import { Loader } from '../../shared/ui/Loader';
 
-const HomePage = lazy(() => import('../../pages/home/ui/HomePage'));
+// const HomePage = lazy(() => import('../../pages/home/ui/HomePage'));
 const CrmShell = lazy(() => import('../../pages/crm/ui/CrmShell'));
 const CrmDashboardPage = lazy(() => import('../../pages/crm/ui/CrmDashboardPage'));
 const CrmClientsPage = lazy(() => import('../../pages/crm/ui/CrmClientsPage'));
@@ -19,7 +19,7 @@ const DebugTargetsPage = lazy(() => import('../../pages/debug/ui/DebugTargetsPag
 
 const routes: RouteObject[] = [
   { path: '/', element: <Navigate to="/crm" replace /> },
-  { path: '/home', element: <HomePage /> },
+  // { path: '/home', element: <HomePage /> },
   {
     path: '/crm',
     element: <CrmShell />,

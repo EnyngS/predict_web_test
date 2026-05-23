@@ -33,12 +33,6 @@ import {
   runPredictionPipeline,
 } from './predictionPipeline';
 import {
-  evaluateIntentGate,
-  resolveIntentGateConfig,
-  shouldUseIntentGate,
-  type IntentGateConfig,
-} from './intentGate';
-import {
   NeuralHistoryModel,
   type NeuralHistoryTrainingPoint,
   type NeuralHistoryModelOptions,
@@ -206,8 +200,6 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
     predictionIntervalMs?: number;
     clickPredictionLeadMs?: number;
     heuristicWeights?: HeuristicScoringWeights;
-    earlySignalKinematicFilter?: boolean;
-    kinematicGate?: IntentGateConfig;
   };
 } & PredictorControllerCallbacks;
 
@@ -227,8 +219,6 @@ export class PredictorController<ActionId extends string = string> {
   private readonly sampleWindowMs: number;
   private readonly predictionIntervalMs: number;
   private readonly clickPredictionLeadMs: number;
-  private readonly earlySignalKinematicFilter: boolean;
-  private readonly intentGate: Required<IntentGateConfig>;
 
   private callbacks: PredictorControllerCallbacks;
   private staticActions: PredictorActionsConfig<ActionId>;
@@ -246,7 +236,7 @@ export class PredictorController<ActionId extends string = string> {
   private state: PredictorControllerState;
 
   constructor(options: PredictorControllerOptions<ActionId> = {}) {
-    const strategy = options.strategy ?? 'hybrid-neural';
+    const strategy = options.strategy ?? 'mouse';
     const autoStart = options.autoStart ?? true;
     const behavior = options.behavior;
     const history = options.history;
@@ -282,8 +272,6 @@ export class PredictorController<ActionId extends string = string> {
     this.sampleWindowMs = behavior?.sampleWindowMs ?? SAMPLE_WINDOW_MS;
     this.predictionIntervalMs = behavior?.predictionIntervalMs ?? PREDICTION_INTERVAL_MS;
     this.clickPredictionLeadMs = behavior?.clickPredictionLeadMs ?? CLICK_PREDICTION_LEAD_MS;
-    this.earlySignalKinematicFilter = behavior?.earlySignalKinematicFilter ?? true;
-    this.intentGate = resolveIntentGateConfig(behavior?.kinematicGate);
     this.callbacks = {
       onPrediction: options.onPrediction,
       onMetricsChange: options.onMetricsChange,
@@ -458,28 +446,28 @@ export class PredictorController<ActionId extends string = string> {
     this.clickOutcomes = capList([...this.clickOutcomes, click]);
     this.alarmOutcomes = capList([...this.alarmOutcomes, ...outcomes]);
 
-    if (this.historyTrainingEnabled) {
-      this.historyTrainingPromise = this.historyTrainingPromise
-        .then(() =>
-          this.historyNeural.recordClick(
-            targetId,
-            actionPrediction.candidateTargetIds,
-          ),
-        )
-        .then(() => {
-          this.scheduleHistorySave();
-          const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
-          this.emitPrediction(nextPrediction);
-          this.setState({
-            historyLastTargetId: this.historyNeural.getLastTargetId(),
-            historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
-            prediction: nextPrediction,
-          });
-        })
-        .catch((error) => {
-          console.warn('Failed to train neural history model', error);
+    this.historyTrainingPromise = this.historyTrainingPromise
+      .then(() =>
+        this.historyTrainingEnabled
+          ? this.historyNeural.recordClick(
+              targetId,
+              actionPrediction.candidateTargetIds,
+            )
+          : this.historyNeural.observeClick(targetId),
+      )
+      .then(() => {
+        this.scheduleHistorySave();
+        const nextPrediction = this.buildPredictionSnapshot({ moveOnly: true });
+        this.emitPrediction(nextPrediction);
+        this.setState({
+          historyLastTargetId: this.historyNeural.getLastTargetId(),
+          historyTrainingTelemetry: this.historyNeural.getTrainingTelemetry(),
+          prediction: nextPrediction,
         });
-    }
+      })
+      .catch((error) => {
+        console.warn('Failed to update neural history model', error);
+      });
 
     const nextMetrics: PredictorRuntimeMetrics = {
       ...this.state.metrics,
@@ -675,82 +663,26 @@ export class PredictorController<ActionId extends string = string> {
       const wasActive = this.intentState[targetId] ?? false;
 
       if (shouldFireIntent && !wasActive && config.onIntent) {
-        if (this.isIntentAllowed(targetId, prediction)) {
-          config.onIntent({
-            targetId,
-            prediction,
-            confidence,
-            strategy: this.state.strategy,
-          });
-        } else {
-          this.incrementIntentGatedOff();
-        }
+        config.onIntent({
+          targetId,
+          prediction,
+          confidence,
+          strategy: this.state.strategy,
+        });
       }
 
       this.intentState[targetId] = shouldFireIntent;
     });
   }
 
-  private isIntentAllowed(
-    targetId: ActionId,
-    prediction: PredictionSnapshot,
-  ) {
-    if (!this.intentGate.enabled) {
-      return true;
-    }
-
-    if (!shouldUseIntentGate(prediction.source)) {
-      return true;
-    }
-
-    const targetLayout = this.targetRegistry
-      .getLayout()
-      .find((layout) => layout.id === targetId);
-    const recentEvents = this.behaviorTracker.getRecentEvents(
-      Math.min(this.sampleWindowMs, this.intentGate.windowMs),
-    );
-
-    return evaluateIntentGate(recentEvents, targetLayout, this.intentGate).allowed;
-  }
-
   private canUseEarlySignal(
     prediction: PredictionSnapshot,
     minConfidence: number,
   ) {
-    if (
-      !prediction.predictedTargetId ||
-      (prediction.confidence ?? 0) < minConfidence
-    ) {
-      return false;
-    }
-
-    if (!shouldUseIntentGate(prediction.source)) {
-      return prediction.source === 'history-neural';
-    }
-
-    if (!this.earlySignalKinematicFilter) {
-      return true;
-    }
-
     return Boolean(
-      prediction.mouse.predictedTargetId &&
-        prediction.predictedTargetId === prediction.mouse.predictedTargetId &&
-        prediction.mouse.hasReliableMotion &&
-        prediction.mouse.isMoving &&
-        prediction.mouse.hasClearWinner,
+      prediction.predictedTargetId &&
+        (prediction.confidence ?? 0) >= minConfidence,
     );
-  }
-
-  private incrementIntentGatedOff() {
-    const nextMetrics: PredictorRuntimeMetrics = {
-      ...this.state.metrics,
-      intent: {
-        gatedOff: this.state.metrics.intent.gatedOff + 1,
-      },
-    };
-
-    this.emitMetrics(nextMetrics);
-    this.setState({ metrics: nextMetrics });
   }
 
   private clearIntentState() {

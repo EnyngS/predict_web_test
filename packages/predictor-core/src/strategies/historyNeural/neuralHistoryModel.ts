@@ -213,8 +213,8 @@ export class NeuralHistoryModel {
     }
   }
 
-  async observeClick(targetId: string, candidateTargetIds?: string[]): Promise<void> {
-    await this.recordClick(targetId, candidateTargetIds);
+  async observeClick(targetId: string): Promise<void> {
+    this.rememberClick(targetId);
   }
 
   async recordClick(
@@ -228,12 +228,7 @@ export class NeuralHistoryModel {
       await this.trainOnSequence(historyBeforeClick, targetIndex);
     }
 
-    this.observationCount += 1;
-    this.trainedSteps = Math.max(this.trainedSteps, 0);
-    this.lastTargetId = targetId;
-    this.recentTargets = [...historyBeforeClick, targetId].slice(
-      -this.config.maxSequenceLength,
-    );
+    this.rememberClick(targetId, historyBeforeClick);
   }
 
   predictNext(history: string[] = this.recentTargets) {
@@ -540,5 +535,18 @@ export class NeuralHistoryModel {
       this.model.dispose();
       this.model = null;
     }
+  }
+
+  private rememberClick(
+    targetId: string,
+    historyBeforeClick = [...this.recentTargets],
+  ) {
+    this.ensureTargetIndex(targetId);
+    this.observationCount += 1;
+    this.trainedSteps = Math.max(this.trainedSteps, 0);
+    this.lastTargetId = targetId;
+    this.recentTargets = [...historyBeforeClick, targetId].slice(
+      -this.config.maxSequenceLength,
+    );
   }
 }
