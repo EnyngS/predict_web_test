@@ -68,6 +68,8 @@ export type PredictorHandle<ActionId extends string = string> = {
   alarmState: AlarmStateSnapshot;
   alarmStats: AlarmStats;
   historyLastTargetId: string | null;
+  historyTrainingEnabled: boolean;
+  setHistoryTrainingEnabled: (enabled: boolean) => void;
   recordAction: (targetId: ActionId) => PredictorActionResult;
   handleChoice: (targetId: ActionId) => PredictorActionResult;
   actions: PredictorActionsApi<ActionId>;
@@ -120,6 +122,7 @@ export const usePredictor = <ActionId extends string = string>(
       options.history?.maxTargetCount,
       options.history?.storage,
       options.history?.storageKey,
+      options.history?.trainingEnabled,
       options.history?.trainingStepsPerClick,
       options.history?.warmupMinObservations,
       options.hybrid?.historyWeight,
@@ -140,6 +143,10 @@ export const usePredictor = <ActionId extends string = string>(
   useEffect(() => {
     controller.setStrategy(strategyProp);
   }, [controller, strategyProp]);
+
+  useEffect(() => {
+    controller.setHistoryTrainingEnabled(options.history?.trainingEnabled ?? true);
+  }, [controller, options.history?.trainingEnabled]);
 
   useEffect(() => {
     if (autoStart) {
@@ -215,6 +222,8 @@ export const usePredictor = <ActionId extends string = string>(
     alarmState: state.alarmState,
     alarmStats: state.alarmStats,
     historyLastTargetId: state.historyLastTargetId,
+    historyTrainingEnabled: state.historyTrainingEnabled,
+    setHistoryTrainingEnabled: controller.setHistoryTrainingEnabled,
     recordAction: controller.recordAction,
     handleChoice: controller.recordAction,
     actions: actionsApi,

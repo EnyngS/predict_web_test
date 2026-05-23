@@ -121,9 +121,11 @@ export type DemoPrefetchStats = {
   totalBaselineWaitMs: number;
   totalActualWaitMs: number;
   totalSavedWaitMs: number;
+  totalPrefetchLeadTimeMs: number;
   avgBaselineWaitMs: number | null;
   avgActualWaitMs: number | null;
   avgSavedWaitMs: number | null;
+  avgLeadTimeMs: number | null;
 };
 
 export type DemoPredictorClickLogItem = {
@@ -146,6 +148,7 @@ export type DemoPredictorClickLogItem = {
   requestUrl: string;
   requestSummary: string;
   usedPrefetch: boolean;
+  prefetchLeadMs: number | null;
   baselineWaitMs: number;
   actualWaitMs: number;
   savedWaitMs: number;
@@ -163,6 +166,27 @@ export type DemoPredictorExperimentState = {
   currentStep: CrmExperimentStep | null;
 };
 
+export type DemoExperimentResult = {
+  id: string;
+  time: string;
+  strategy: string;
+  threshold: number;
+  stepsTotal: number;
+  clicksTotal: number;
+  prefetchTotal: number;
+  TP: number;
+  FP: number;
+  FN: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  avgLeadTimeMs: number | null;
+  avgWaitWithoutPrefetchMs: number | null;
+  avgActualWaitMs: number | null;
+  avgSavedMs: number | null;
+  totalSavedMs: number;
+};
+
 export type DemoPredictorRuntimeValue = {
   config: DemoPredictorRuntimeConfig;
   sessionStatus: DemoPredictorSessionStatus;
@@ -173,11 +197,13 @@ export type DemoPredictorRuntimeValue = {
   recentClicks: DemoPredictorClickLogItem[];
   prefetchStats: DemoPrefetchStats;
   experiment: DemoPredictorExperimentState;
+  experimentResults: DemoExperimentResult[];
   startSession: () => void;
   finishSession: () => void;
   resetSession: () => void;
   startExperiment: (strategy: PredictorStrategy) => void;
   completeExperimentStep: (targetId: DemoPredictorActionId) => void;
+  deleteExperimentResult: (id: string) => void;
   markIntent: (context: PredictorIntentContext<DemoPredictorActionId>) => void;
   markOpen: (
     targetId: DemoPredictorActionId,
@@ -185,6 +211,8 @@ export type DemoPredictorRuntimeValue = {
   ) => Promise<void>;
   earlySignalKinematicFilterEnabled: boolean;
   setEarlySignalKinematicFilterEnabled: (enabled: boolean) => void;
+  historyTrainingEnabled: boolean;
+  setHistoryTrainingEnabled: (enabled: boolean) => void;
 };
 
 const {
@@ -214,9 +242,11 @@ const createEmptyPrefetchStats = (): DemoPrefetchStats => ({
   totalBaselineWaitMs: 0,
   totalActualWaitMs: 0,
   totalSavedWaitMs: 0,
+  totalPrefetchLeadTimeMs: 0,
   avgBaselineWaitMs: null,
   avgActualWaitMs: null,
   avgSavedWaitMs: null,
+  avgLeadTimeMs: null,
 });
 
 const createIdleExperimentState = (): DemoPredictorExperimentState => ({
@@ -240,6 +270,7 @@ const finalizePrefetchStats = (
     | 'avgBaselineWaitMs'
     | 'avgActualWaitMs'
     | 'avgSavedWaitMs'
+    | 'avgLeadTimeMs'
   >,
 ): DemoPrefetchStats => {
   const precision = stats.tp + stats.fp > 0 ? stats.tp / (stats.tp + stats.fp) : 0;
@@ -253,6 +284,8 @@ const finalizePrefetchStats = (
     stats.totalClicks > 0 ? stats.totalActualWaitMs / stats.totalClicks : null;
   const avgSavedWaitMs =
     stats.totalClicks > 0 ? stats.totalSavedWaitMs / stats.totalClicks : null;
+  const avgLeadTimeMs =
+    stats.tp > 0 ? stats.totalPrefetchLeadTimeMs / stats.tp : null;
 
   return {
     ...stats,
@@ -263,11 +296,53 @@ const finalizePrefetchStats = (
     avgBaselineWaitMs,
     avgActualWaitMs,
     avgSavedWaitMs,
+    avgLeadTimeMs,
   };
 };
 
 const toDemoTargetId = (targetId: CrmTargetId) =>
   targetId as DemoPredictorActionId;
+
+const formatExperimentStrategy = (strategy: PredictorStrategy) =>
+  strategy === 'mouse' ? 'heuristic' : strategy;
+
+const roundNumber = (value: number | null) =>
+  value === null ? null : Math.round(value);
+
+const roundPercent = (value: number) => Number((value * 100).toFixed(2));
+
+const createExperimentResult = ({
+  strategy,
+  threshold,
+  totalSteps,
+  stats,
+  finishedAt,
+}: {
+  strategy: PredictorStrategy;
+  threshold: number;
+  totalSteps: number;
+  stats: DemoPrefetchStats;
+  finishedAt: number;
+}): DemoExperimentResult => ({
+  id: `${finishedAt}-${strategy}-${stats.totalClicks}-${stats.requestsStarted}`,
+  time: new Date(finishedAt).toISOString(),
+  strategy: formatExperimentStrategy(strategy),
+  threshold,
+  stepsTotal: totalSteps,
+  clicksTotal: stats.totalClicks,
+  prefetchTotal: stats.requestsStarted,
+  TP: stats.tp,
+  FP: stats.fp,
+  FN: stats.fn,
+  precision: roundPercent(stats.precision),
+  recall: roundPercent(stats.recall),
+  f1: roundPercent(stats.f1),
+  avgLeadTimeMs: roundNumber(stats.avgLeadTimeMs),
+  avgWaitWithoutPrefetchMs: roundNumber(stats.avgBaselineWaitMs),
+  avgActualWaitMs: roundNumber(stats.avgActualWaitMs),
+  avgSavedMs: roundNumber(stats.avgSavedWaitMs),
+  totalSavedMs: Math.round(stats.totalSavedWaitMs),
+});
 
 export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [sessionStatus, setSessionStatus] =
@@ -286,12 +361,16 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   const [experiment, setExperiment] = useState<DemoPredictorExperimentState>(
     createIdleExperimentState(),
   );
+  const [experimentResults, setExperimentResults] = useState<
+    DemoExperimentResult[]
+  >([]);
   const [
     earlySignalKinematicFilterEnabled,
     setEarlySignalKinematicFilterEnabled,
   ] = useState(DEMO_PREDICTOR_CONFIG.behavior.earlySignalKinematicFilter);
 
   const sessionStatusRef = useRef<DemoPredictorSessionStatus>('idle');
+  const prefetchStatsRef = useRef<DemoPrefetchStats>(createEmptyPrefetchStats());
   const prefetchEntriesRef = useRef(
     new Map<DemoPredictorActionId, DemoPrefetchEntry>(),
   );
@@ -299,6 +378,25 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
   useEffect(() => {
     sessionStatusRef.current = sessionStatus;
   }, [sessionStatus]);
+
+  const applyPrefetchStats = useCallback(
+    (updater: (current: DemoPrefetchStats) => DemoPrefetchStats) => {
+      const nextStats = updater(prefetchStatsRef.current);
+
+      prefetchStatsRef.current = nextStats;
+      setPrefetchStats(nextStats);
+
+      return nextStats;
+    },
+    [],
+  );
+
+  const resetPrefetchStats = useCallback(() => {
+    const nextStats = createEmptyPrefetchStats();
+
+    prefetchStatsRef.current = nextStats;
+    setPrefetchStats(nextStats);
+  }, []);
 
   const predictorConfig = useMemo<DemoPredictorRuntimeConfig>(
     () => ({
@@ -353,27 +451,32 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     };
   }, [clearBehaviorBuffer, predictorRunning]);
 
-  const clearPrefetchEntries = useCallback((trackAsWaste: boolean) => {
-    const pendingEntries = Array.from(prefetchEntriesRef.current.values());
-    prefetchEntriesRef.current.clear();
-    clearCrmMockCache();
+  const clearPrefetchEntries = useCallback(
+    (trackAsWaste: boolean) => {
+      const pendingEntries = Array.from(prefetchEntriesRef.current.values());
+      prefetchEntriesRef.current.clear();
+      clearCrmMockCache();
 
-    if (!trackAsWaste || !pendingEntries.length) {
-      return;
-    }
+      if (!trackAsWaste || !pendingEntries.length) {
+        return prefetchStatsRef.current;
+      }
 
-    setPrefetchStats((current) =>
-      finalizePrefetchStats({
-        ...current,
-        fp: current.fp + pendingEntries.length,
-      }),
-    );
+      const nextStats = applyPrefetchStats((current) =>
+        finalizePrefetchStats({
+          ...current,
+          fp: current.fp + pendingEntries.length,
+        }),
+      );
 
-    console.info('[prefetch] session finished with unused requests', {
-      wastedRequests: pendingEntries.length,
-      targets: pendingEntries.map((entry) => entry.targetId),
-    });
-  }, []);
+      console.info('[prefetch] session finished with unused requests', {
+        wastedRequests: pendingEntries.length,
+        targets: pendingEntries.map((entry) => entry.targetId),
+      });
+
+      return nextStats;
+    },
+    [applyPrefetchStats],
+  );
 
   const markIntent = useCallback(
     (intentContext: PredictorIntentContext<DemoPredictorActionId>) => {
@@ -404,7 +507,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       };
 
       prefetchEntriesRef.current.set(targetId, entry);
-      setPrefetchStats((current) =>
+      applyPrefetchStats((current) =>
         finalizePrefetchStats({
           ...current,
           requestsStarted: current.requestsStarted + 1,
@@ -440,7 +543,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         });
       });
     },
-    [],
+    [applyPrefetchStats],
   );
 
   const markOpen = useCallback(
@@ -459,11 +562,10 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
             ? triggerOutcome.tClick - triggerOutcome.tAlarm
             : null;
 
-      setOpenedTargetId(targetId);
-
       if (!shouldTrack) {
         await loadCrmTarget(targetId);
         clearCrmMockCache();
+        setOpenedTargetId(targetId);
         return;
       }
 
@@ -472,6 +574,10 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       const request = await loadCrmTarget(targetId);
       const usedPrefetch = Boolean(matchingEntry) && request.fromPrefetch && request.ok;
       const wastedPrefetches = entriesBeforeClick.length - (usedPrefetch ? 1 : 0);
+      const prefetchLeadMs =
+        usedPrefetch && matchingEntry
+          ? Math.max(0, clickTime - matchingEntry.triggeredAt)
+          : null;
       const baselineWaitMs = request.baselineWaitMs;
       const actualWaitMs = request.actualWaitMs;
       const savedWaitMs = Math.max(0, baselineWaitMs - actualWaitMs);
@@ -503,6 +609,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
               requestUrl: request.url,
               requestSummary: request.summary,
               usedPrefetch,
+              prefetchLeadMs,
               baselineWaitMs,
               actualWaitMs,
               savedWaitMs,
@@ -513,7 +620,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         ),
       );
 
-      setPrefetchStats((current) =>
+      applyPrefetchStats((current) =>
         finalizePrefetchStats({
           ...current,
           tp: current.tp + (usedPrefetch ? 1 : 0),
@@ -523,8 +630,12 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
           totalBaselineWaitMs: current.totalBaselineWaitMs + baselineWaitMs,
           totalActualWaitMs: current.totalActualWaitMs + actualWaitMs,
           totalSavedWaitMs: current.totalSavedWaitMs + savedWaitMs,
+          totalPrefetchLeadTimeMs:
+            current.totalPrefetchLeadTimeMs + (prefetchLeadMs ?? 0),
         }),
       );
+
+      setOpenedTargetId(targetId);
 
       console.info('[prefetch] click result', {
         targetId,
@@ -539,7 +650,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         predictionConfidence: result.prediction.confidence,
       });
     },
-    [],
+    [applyPrefetchStats],
   );
 
   const startSession = useCallback(() => {
@@ -554,27 +665,42 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setOpenedTargetId(null);
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
-    setPrefetchStats(createEmptyPrefetchStats());
+    resetPrefetchStats();
     setExperiment(createIdleExperimentState());
-  }, [predictor]);
+  }, [predictor, resetPrefetchStats]);
 
   const finishSession = useCallback(() => {
-    clearPrefetchEntries(true);
+    const finishedAtValue = Date.now();
+    const finalStats = clearPrefetchEntries(true);
+    const experimentStrategy = experiment.strategy;
+
+    if (experiment.status === 'running' && experimentStrategy) {
+      setExperimentResults((current) => [
+        ...current,
+        createExperimentResult({
+          strategy: experimentStrategy,
+          threshold: predictorConfig.intentMinConfidence,
+          totalSteps: experiment.totalSteps,
+          stats: finalStats,
+          finishedAt: finishedAtValue,
+        }),
+      ]);
+    }
+
     predictor.stop();
     setSessionStatus((current) => (current === 'idle' ? 'idle' : 'finished'));
-    const finishedAtValue = Date.now();
     setFinishedAt(finishedAtValue);
-    setExperiment((current) =>
-      current.status === 'running'
+    setExperiment(
+      experiment.status === 'running'
         ? {
-            ...current,
+            ...experiment,
             status: 'finished',
             finishedAt: finishedAtValue,
             currentStep: null,
           }
-        : current,
+        : experiment,
     );
-  }, [clearPrefetchEntries, predictor]);
+  }, [clearPrefetchEntries, experiment, predictor, predictorConfig.intentMinConfidence]);
 
   const resetSession = useCallback(() => {
     predictor.stop();
@@ -587,9 +713,9 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setOpenedTargetId(null);
     setPrefetchedAtByTargetId({});
     setRecentClicks([]);
-    setPrefetchStats(createEmptyPrefetchStats());
+    resetPrefetchStats();
     setExperiment(createIdleExperimentState());
-  }, [predictor]);
+  }, [predictor, resetPrefetchStats]);
 
   const startExperiment = useCallback(
     (strategy: PredictorStrategy) => {
@@ -608,7 +734,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       setOpenedTargetId(null);
       setPrefetchedAtByTargetId({});
       setRecentClicks([]);
-      setPrefetchStats(createEmptyPrefetchStats());
+      resetPrefetchStats();
       setExperiment({
         status: 'running',
         strategy,
@@ -620,57 +746,81 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         currentStep: crmExperimentSteps[0] ?? null,
       });
     },
-    [predictor],
+    [predictor, resetPrefetchStats],
   );
 
   const completeExperimentStep = useCallback(
     (targetId: DemoPredictorActionId) => {
-      setExperiment((current) => {
-        if (current.status !== 'running') {
-          return current;
-        }
+      if (experiment.status !== 'running') {
+        return;
+      }
 
-        if (current.currentStep?.targetId !== targetId) {
-          return current;
-        }
+      if (experiment.currentStep?.targetId !== targetId) {
+        return;
+      }
 
-        const completedSteps = current.completedSteps + 1;
-        const currentStepIndex = current.currentStepIndex + 1;
-        const currentStep = crmExperimentSteps[currentStepIndex] ?? null;
+      const completedSteps = experiment.completedSteps + 1;
+      const currentStepIndex = experiment.currentStepIndex + 1;
+      const currentStep = crmExperimentSteps[currentStepIndex] ?? null;
 
-        if (!currentStep) {
-          const finishedAtValue = Date.now();
-          clearPrefetchEntries(true);
-          predictor.stop();
-          setSessionStatus('finished');
-          setFinishedAt(finishedAtValue);
+      if (!currentStep) {
+        const finishedAtValue = Date.now();
+        const finalStats = clearPrefetchEntries(true);
+        const experimentStrategy = experiment.strategy;
 
-          return {
+        if (experimentStrategy) {
+          setExperimentResults((current) => [
             ...current,
-            status: 'finished',
-            finishedAt: finishedAtValue,
-            completedSteps,
-            currentStepIndex,
-            currentStep: null,
-          };
+            createExperimentResult({
+              strategy: experimentStrategy,
+              threshold: predictorConfig.intentMinConfidence,
+              totalSteps: experiment.totalSteps,
+              stats: finalStats,
+              finishedAt: finishedAtValue,
+            }),
+          ]);
         }
 
-        return {
-          ...current,
+        predictor.stop();
+        setSessionStatus('finished');
+        setFinishedAt(finishedAtValue);
+        setExperiment({
+          ...experiment,
+          status: 'finished',
+          finishedAt: finishedAtValue,
           completedSteps,
           currentStepIndex,
-          currentStep,
-        };
+          currentStep: null,
+        });
+        return;
+      }
+
+      setExperiment({
+        ...experiment,
+        completedSteps,
+        currentStepIndex,
+        currentStep,
       });
     },
-    [clearPrefetchEntries, predictor],
+    [
+      clearPrefetchEntries,
+      experiment,
+      predictor,
+      predictorConfig.intentMinConfidence,
+    ],
   );
+
+  const deleteExperimentResult = useCallback((id: string) => {
+    setExperimentResults((current) => current.filter((item) => item.id !== id));
+  }, []);
 
   const runtimeValue = useMemo<DemoPredictorRuntimeValue>(
     () => ({
       config: predictorConfig,
       earlySignalKinematicFilterEnabled,
       setEarlySignalKinematicFilterEnabled,
+      historyTrainingEnabled: predictor.historyTrainingEnabled,
+      setHistoryTrainingEnabled: predictor.setHistoryTrainingEnabled,
       sessionStatus,
       startedAt,
       finishedAt,
@@ -679,11 +829,13 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       recentClicks,
       prefetchStats,
       experiment,
+      experimentResults,
       startSession,
       finishSession,
       resetSession,
       startExperiment,
       completeExperimentStep,
+      deleteExperimentResult,
       markIntent,
       markOpen,
     }),
@@ -691,9 +843,13 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
       finishSession,
       finishedAt,
       earlySignalKinematicFilterEnabled,
+      deleteExperimentResult,
+      experimentResults,
       markIntent,
       markOpen,
       openedTargetId,
+      predictor.historyTrainingEnabled,
+      predictor.setHistoryTrainingEnabled,
       predictorConfig,
       prefetchedAtByTargetId,
       prefetchStats,

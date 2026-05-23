@@ -253,6 +253,7 @@ export const crmDocuments: CrmDocument[] = [
 ];
 
 export const crmTargetIds = [
+  'crm.nav.home',
   'crm.dashboard.clients',
   'crm.dashboard.orders',
   'crm.dashboard.tasks',
@@ -387,6 +388,12 @@ const clientActionResources = (client: CrmClient): Partial<Record<CrmTargetId, C
   }) as Partial<Record<CrmTargetId, CrmResource>>;
 
 export const crmResources = {
+  'crm.nav.home': {
+    title: 'На главную CRM',
+    description: 'Возврат на CRM-дашборд.',
+    route: '/crm',
+    url: 'mock://crm',
+  },
   'crm.dashboard.clients': {
     title: 'Клиенты',
     description: 'Раздел со списком клиентов CRM.',

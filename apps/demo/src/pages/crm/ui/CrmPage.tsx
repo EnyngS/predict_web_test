@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Button, Group } from '@mantine/core';
+import { Group } from '@mantine/core';
 import { IconHome2 } from '@tabler/icons-react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
 import { PageLayout } from '../../../shared/ui/PageLayout';
+import { CrmNavButton } from './CrmNavButton';
 import { CrmScenarioBanner } from './CrmScenarioBanner';
 
 type CrmPageProps = {
@@ -20,15 +21,16 @@ export const CrmPage = ({ title, description, children }: CrmPageProps) => {
     <PageLayout title={title} description={description}>
       {showHomeButton ? (
         <Group>
-          <Button
-            component={Link}
+          <CrmNavButton
+            targetId="crm.nav.home"
             to="/crm"
             variant="light"
             size="xs"
             leftSection={<IconHome2 size={16} />}
+            rightSection={null}
           >
             На главную
-          </Button>
+          </CrmNavButton>
         </Group>
       ) : null}
 

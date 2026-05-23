@@ -182,6 +182,7 @@ export type PredictorControllerState = {
   alarmState: AlarmStateSnapshot;
   alarmStats: AlarmStats;
   historyLastTargetId: string | null;
+  historyTrainingEnabled: boolean;
 };
 
 export type PredictorControllerOptions<ActionId extends string = string> = {
@@ -194,6 +195,7 @@ export type PredictorControllerOptions<ActionId extends string = string> = {
   history?: Omit<NeuralHistoryModelOptions, 'storage'> & {
     storageKey?: string;
     storage?: KeyValueStorage;
+    trainingEnabled?: boolean;
   };
   behavior?: {
     eventSource?: EventSourceAdapter;
@@ -228,6 +230,7 @@ export class PredictorController<ActionId extends string = string> {
 
   private callbacks: PredictorControllerCallbacks;
   private staticActions: PredictorActionsConfig<ActionId>;
+  private historyTrainingEnabled: boolean;
   private readonly registeredActions: PredictorActionsConfig<ActionId> = {};
   private readonly intentState: Record<string, boolean> = {};
 
@@ -283,6 +286,7 @@ export class PredictorController<ActionId extends string = string> {
       onMetricsChange: options.onMetricsChange,
     };
     this.staticActions = options.actions ?? {};
+    this.historyTrainingEnabled = history?.trainingEnabled ?? true;
 
     this.state = {
       running: false,
@@ -292,6 +296,7 @@ export class PredictorController<ActionId extends string = string> {
       alarmState: this.alarmPolicy.getState(),
       alarmStats: this.alarmPolicy.getStats(),
       historyLastTargetId: null,
+      historyTrainingEnabled: this.historyTrainingEnabled,
     };
 
     void this.loadHistory();
@@ -335,6 +340,13 @@ export class PredictorController<ActionId extends string = string> {
 
   setActions = (actions?: PredictorActionsConfig<ActionId>) => {
     this.staticActions = actions ?? {};
+  };
+
+  setHistoryTrainingEnabled = (enabled: boolean) => {
+    if (this.historyTrainingEnabled === enabled) return;
+
+    this.historyTrainingEnabled = enabled;
+    this.setState({ historyTrainingEnabled: enabled });
   };
 
   setCallbacks = (callbacks: PredictorControllerCallbacks) => {
@@ -412,8 +424,13 @@ export class PredictorController<ActionId extends string = string> {
     this.clickOutcomes = capList([...this.clickOutcomes, click]);
     this.alarmOutcomes = capList([...this.alarmOutcomes, ...outcomes]);
 
-    void this.historyNeural.recordClick(targetId, actionPrediction.candidateTargetIds);
-    this.scheduleHistorySave();
+    if (this.historyTrainingEnabled) {
+      void this.historyNeural.recordClick(
+        targetId,
+        actionPrediction.candidateTargetIds,
+      );
+      this.scheduleHistorySave();
+    }
 
     const nextMetrics: PredictorRuntimeMetrics = {
       ...this.state.metrics,
