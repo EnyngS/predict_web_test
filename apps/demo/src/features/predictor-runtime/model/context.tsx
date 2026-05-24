@@ -484,14 +484,15 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     history: {
       storageKey: 'demo-crm-predictor-history',
       maxSequenceLength: 5,
-      maxTargetCount: demoPredictorActionIds.length + 2,
+      maxTargetCount: demoPredictorActionIds.length + 1,
       learningRate: 0.01,
       trainingStepsPerClick: 1,
-      warmupMinObservations: 12,
-      hybridHistoryWeightMax: 0.35,
+      warmupMinObservations: 8,
+      hybridHistoryWeightMax: 0.4,
     },
     behavior: predictorConfig.behavior,
   });
+
   const clearBehaviorBuffer = predictor.clear;
   const predictorRunning = predictor.running;
 
@@ -651,7 +652,7 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
         triggerOutcome?.type === 'TP'
           ? triggerOutcome.leadTimeMs ?? null
           : typeof triggerOutcome?.tAlarm === 'number' &&
-              typeof triggerOutcome?.tClick === 'number'
+            typeof triggerOutcome?.tClick === 'number'
             ? triggerOutcome.tClick - triggerOutcome.tAlarm
             : null;
 
@@ -790,11 +791,11 @@ export const DemoPredictorProvider = ({ children }: PropsWithChildren) => {
     setExperiment(
       experiment.status === 'running'
         ? {
-            ...experiment,
-            status: 'finished',
-            finishedAt: finishedAtValue,
-            currentStep: null,
-          }
+          ...experiment,
+          status: 'finished',
+          finishedAt: finishedAtValue,
+          currentStep: null,
+        }
         : experiment,
     );
   }, [
