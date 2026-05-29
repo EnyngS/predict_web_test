@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import {
   type DemoPredictorActionId,
-  useDemoPredictorAction,
+  useDemoPredictorAction as usePredictorAction,
   useDemoPredictorRuntime,
 } from '../../../features/predictor-runtime/model/context';
 
@@ -28,7 +28,7 @@ export const useCrmTargetAction = (
     [config.intentMinConfidence, markIntent],
   );
 
-  const action = useDemoPredictorAction(targetId, actionConfig);
+  const action = usePredictorAction(targetId, actionConfig);
 
   const run = useCallback(async () => {
     if (loading) return;
