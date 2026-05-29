@@ -212,3 +212,4 @@ Install `.tgz` files in another project:
 npm i ../SmartFront/diplom-predictor-core-0.1.0.tgz
 npm i ../SmartFront/diplom-predictor-react-0.1.0.tgz
 ```
+# predict_web_test
